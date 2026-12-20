@@ -23,7 +23,12 @@ watch(() => app.refresh, load, { immediate: true })
 
 <template>
   <div v-if="error" class="empty"><p>{{ error }}</p><button class="btn" @click="load">重试</button></div>
-  <div v-else-if="!home" class="empty"><LoaderCircle class="spin" /></div>
+  <div v-else-if="!home" class="home-skeleton" aria-label="正在加载">
+    <div class="skeleton-line"></div>
+    <div class="skeleton-cards"><div v-for="n in 5" :key="n" class="skeleton-card"></div></div>
+    <div class="skeleton-line"></div>
+    <div class="skeleton-cards"><div v-for="n in 5" :key="n" class="skeleton-card"></div></div>
+  </div>
   <template v-else-if="!home.libraries.length">
     <div v-if="app.host" class="welcome">
       <section class="hero">

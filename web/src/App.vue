@@ -120,10 +120,12 @@ onUnmounted(() => {
         <RefreshCw class="spin" :size="15" /> 正在扫描 {{ app.scan.library }}
         <span v-if="app.scan.total"> · {{ app.scan.done }} / {{ app.scan.total }}</span>
       </a>
-      <Home v-if="route.page === 'home'" />
-      <SettingsPage v-else-if="route.page === 'settings'" :key="route.raw" />
-      <Details v-else-if="route.page === 'item'" :key="route.raw" />
-      <Browse v-else :key="route.raw" />
+      <div :key="route.raw" class="route-view">
+        <Home v-if="route.page === 'home'" />
+        <SettingsPage v-else-if="route.page === 'settings'" />
+        <Details v-else-if="route.page === 'item'" />
+        <Browse v-else />
+      </div>
     </main>
     <nav class="bottom mobile">
       <a v-for="[to, icon, title] of nav" :key="to" :href="'#' + to"
