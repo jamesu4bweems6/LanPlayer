@@ -1,0 +1,35 @@
+.player { position: fixed; inset: 0; background: #000; display: flex; justify-content: center; align-items: center; color: #fff; user-select: none; touch-action: manipulation; font-variant-numeric: tabular-nums }
+.player video { position: absolute; width: 100%; height: 100%; inset: 0; object-fit: contain; cursor: pointer }
+.player.hidden video { cursor: none }
+.controls { position: absolute; transition: opacity .18s }
+.player.hidden .controls { opacity: 0; pointer-events: none }
+.player .spin { position: relative; color: #fff; pointer-events: none }
+.player-top, .player-bottom { left: 0; right: 0; padding: 20px max(26px, env(safe-area-inset-right)) 20px max(26px, env(safe-area-inset-left)) }
+.player-top { top: 0; background: linear-gradient(#000b, transparent); padding-top: max(20px, env(safe-area-inset-top)); padding-bottom: 60px }
+.player-top h2 { font-size: 18px; font-weight: 500; text-shadow: 0 1px 5px #0007 }
+.play-center { gap: clamp(20px,4vw,58px) }
+.play-center button { position: relative; width: 58px; height: 58px; display: grid; place-items: center; border-radius: 50%; background: #0006; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px) }
+.play-center button:hover { background: #0009 }
+.play-center svg { width: 33px; height: 33px; stroke-width: 1.7 }
+.play-center .toggle { width: 76px; height: 76px; background: #ffffff35; border: 1px solid #ffffff30 }
+.play-center .toggle:hover { background: #ffffff60 }
+.play-center button span { position: absolute; font-size: 11px; font-weight: 600 }
+.player-bottom { bottom: 0; background: linear-gradient(transparent,#000c); padding-top: 55px; padding-bottom: max(20px, env(safe-area-inset-bottom)) }
+.player-bottom > div { margin: 0 -8px; font-size: 14px }
+.player input[type=range] { width: 100%; height: 32px; margin: 0; cursor: pointer; background: transparent; appearance: none; -webkit-appearance: none; touch-action: none }
+.player input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right,var(--green) var(--played),#ffffff5e var(--played)) }
+.player input[type=range]::-webkit-slider-thumb { width: 16px; height: 16px; margin-top: -5.5px; border-radius: 50%; background: var(--green); -webkit-appearance: none }
+.player input[type=range]::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(to right,var(--green) var(--played),#ffffff5e var(--played)) }
+.player input[type=range]::-moz-range-thumb { background: var(--green); border: none }
+.play-error { position: relative; width: min(470px,90vw); display: grid; justify-items: center; align-items: center; gap: 16px; text-align: center; padding: 30px; border-radius: 18px; background: #161916ef }
+.play-error p { color: var(--muted) }
+@media (max-width:760px), (max-height:540px) {
+  .player-top, .player-bottom { padding-inline: max(15px,env(safe-area-inset-left)) max(15px,env(safe-area-inset-right)) }
+  .player-top { padding-top: max(10px,env(safe-area-inset-top)); padding-bottom: 24px }
+  .player-top h2 { font-size: 16px }
+  .player-bottom { padding-top: 20px; padding-bottom: max(9px,env(safe-area-inset-bottom)) }
+  .play-center { gap: 24px }
+  .play-center button { width: 44px; height: 44px }
+  .play-center svg { width: 29px; height: 29px }
+  .play-center .toggle { width: 60px; height: 60px }
+}

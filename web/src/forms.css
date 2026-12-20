@@ -1,0 +1,97 @@
+dialog { color: var(--text); background: transparent; border: 0; width: min(516px, calc(100% - 30px)); max-width: none; max-height: 90vh; max-height: 90dvh; padding: 0; border-radius: 20px; box-shadow: 0 18px 85px #0009; animation: enter .2s ease-out; overscroll-behavior: contain }
+dialog::backdrop { background: #000a; backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px) }
+.sheet { padding: 24px 28px 28px; background: #202321; border: 1px solid #ffffff15; border-radius: inherit }
+.sheet header { margin-bottom: 20px }
+.sheet header button { margin-right: -8px }
+.sheet .actions { margin-top: 28px; display: flex; justify-content: flex-end; gap: 12px }
+.sheet .qr { width: 126px }
+.sheet .muted { overflow-wrap: anywhere }
+.field { display: grid; gap: 8px; margin: 18px 0; font-size: 14px; font-weight: 500 }
+.field .flex > input { width: 100% }
+.field input, select { border-radius: 10px; border: 1px solid #ffffff1c; background: #111311; padding: 0 12px; width: 100%; height: 44px; font-weight: 400; font-size: 15px }
+.field input:focus, select:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px #64c45a1f }
+select { background: #222523; font-size: 14px; width: auto; height: 40px; padding: 0 9px }
+.segments { display: flex; align-items: center; background: #ffffff0a; border-radius: 11px; padding: 4px }
+.segments > * { flex: 1; font-size: 14px; font-weight: 500; padding: 7px 16px; border-radius: 8px; color: var(--muted) }
+.segments .selected { color: var(--text); background: #ffffff17; box-shadow: 0 1px 6px #0002 }
+.segments svg { width: 17px; height: 17px }
+.path-bar { background: #111412; padding: 5px; border-radius: 10px; word-break: break-all; font-size: 14px }
+.folder-picker { height: min(45vh, 335px); margin-top: 10px; overflow: auto }
+.folder-picker button { width: 100%; padding: 12px 8px; border-radius: 8px; text-align: left }
+.folder-picker button:hover { background: #ffffff0b }
+.folder-picker svg { color: var(--green); width: 19px }
+.folder-picker svg:last-child { color: var(--muted); width: 16px }
+.folder-picker p { padding: 16px 5px }
+.pairing { background: radial-gradient(ellipse at top, #1b2a21, transparent 72%) }
+.panel.pair-box { max-width: 410px; width: 100%; padding: 0; border-radius: 23px; overflow: hidden; box-shadow: 0 18px 75px #0004; text-align: left; animation: enter .4s ease-out }
+.pair-hero { position: relative; isolation: isolate; background: #18312a; padding: 25px 30px; height: 148px; display: flex; align-items: flex-end }
+.pair-hero::before { position: absolute; content: ''; inset: 0; background: linear-gradient(0deg, #1b1d1c 0%, transparent 78%); z-index: -1 }
+.pair-body { padding: 0 30px 30px }
+.pair-body h1 { font-size: 24px }
+.pair-body p { margin: 10px 0; font-size: 14px }
+.pair-body .btn { margin-top: 8px; width: 100% }
+.pair-body .pin { height: 54px; text-align: center; font-size: 24px; letter-spacing: .4em; padding-left: calc(12px + .4em); font-variant-numeric: tabular-nums }
+@media (max-width: 950px) {
+  .topbar nav { margin-left: 12px }
+  .topbar nav a { padding: 9px 12px }
+  .connection.wide { grid-template-columns: 1fr; gap: 16px }
+  .wide .no-device { min-height: 88px; margin-top: 12px }
+  .wide .no-device svg { width: 32px }
+}
+@media (max-width: 760px) {
+  :root { --side: 16px; --gap: 12px; --top: 57px }
+  .desktop, .topbar nav { display: none }
+  h1 { font-size: 23px }
+  h2, .panel h2, .devices h2 { font-size: 17px }
+  .topbar .shell { gap: 3px }
+  .brand { font-size: 21px }
+  .brand img { width: 29px }
+  .phone-link { border: none; padding: 0; width: 40px }
+  .phone-link svg { width: 21px; height: 21px }
+  .phone-link span { display: none }
+  .bottom { position: fixed; bottom: 0; left: 0; width: 100%; display: flex; justify-content: space-around; z-index: 9; padding: 7px 4px calc(7px + env(safe-area-inset-bottom)); background: #171917ef; border-top: 1px solid var(--line); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px) }
+  .bottom a { font-size: 11px; flex-direction: column; padding: 4px; gap: 3px; flex: 1 }
+  .bottom .active { color: var(--green) }
+  .bottom svg { width: 21px; height: 21px }
+  .main { padding: 20px 0 calc(100px + env(safe-area-inset-bottom)) }
+  .page-title { margin-bottom: 18px; gap: 7px }
+  .page-title .btn { padding: 0 12px; min-height: 36px }
+  .hero { padding: 25px; min-height: 285px; border-radius: 16px }
+  .hero p { font-size: 14px; max-width: 280px }
+  .hero h1 { font-size: 29px }
+  .hero .btn { margin-top: 24px }
+  .panel { padding: 20px }
+  .panel-heading h2 { min-width: 100%; margin-bottom: 8px }
+  .panel-heading .btn { flex: 1 }
+  .library-row { gap: 10px }
+  .library-row > svg { display: none }
+  .connection .qr { width: 116px }
+  .qr-row { gap: 16px }
+  .settings { gap: 16px }
+  .welcome .connection { margin-top: 16px }
+  .sheet { padding: 18px 20px 22px }
+  .sheet header { margin-bottom: 14px }
+  .field input { font-size: 16px }
+  .segments > * { padding: 7px 10px }
+  .center-screen { padding: 18px }
+}
+@media (max-width: 540px) {
+  .hero { align-items: flex-end; min-height: 345px; padding: 23px }
+  .hero .landscape { width: 125%; left: -20%; height: 64% }
+  .hero::after { background: linear-gradient(0deg, #15241f 38%, #15241f9c 53%, transparent 80%) }
+  .hero p { max-width: 315px }
+  .hero h1 { font-size: 26px; margin: 10px 0 6px }
+  .hero .btn { margin-top: 18px; min-height: 43px; font-size: 14px; padding: 0 16px }
+  .qr-row, .wide .qr-row { text-align: center; flex-direction: column; margin-top: 14px }
+  .qr-row .address, .code-line { justify-content: center }
+  .connection .qr { width: 142px }
+  .pair-hero { padding: 18px 23px; height: 125px }
+  .pair-body { padding: 0 23px 25px }
+  .sheet .actions .btn { padding: 0 12px }
+  .device-row { gap: 7px }
+  .device-row .btn { padding: 0 8px }
+  .desktop { display: none }
+}
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spin) { animation-duration: .01ms !important; transition-duration: .01ms !important }
+}

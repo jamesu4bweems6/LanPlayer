@@ -1,0 +1,10 @@
+/artifacts/
+/dist/
+/data/
+/bin/
+/LanPlayer.exe
+/web/node_modules/
+/web/dist/*
+!/web/dist/.keep
+/web/test-results/
+*.log
