@@ -56,7 +56,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	reply(w, map[string]any{"libraries": libs, "scan": s.scan.state(), "ffmpeg": s.tools.ffmpeg != "", "ffprobe": s.tools.probe != "", "data": s.data})
+	reply(w, map[string]any{"libraries": libs, "scan": s.scan.state(), "ffmpeg": s.tools.ffmpeg != "", "ffprobe": s.tools.probe != "", "data": s.data, "playback": s.playback.capabilities()})
 }
 
 func validDir(path string) bool {

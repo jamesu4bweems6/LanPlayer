@@ -1,14 +1,21 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, onUnmounted } from 'vue'
 import { Trash2, Plus, FolderOpen, RefreshCw, Monitor, LogOut, ShieldCheck, ChevronRight, HardDrive, Smartphone } from '@lucide/vue'
 import { api, app, ask, notify, sync, kindNames } from './state'
 import Connect from './Connect.vue'
 
 const server = ref()
 const locationHost = location.host
+const encoderName = { libx264: 'CPU · x264', h264_nvenc: 'NVIDIA · NVENC', h264_qsv: 'Intel · Quick Sync', h264_amf: 'AMD · AMF' }
+let timer
+onUnmounted(() => clearTimeout(timer))
 async function load() {
   if (!app.host) return
-  try { server.value = await api('admin/status') }
+  try {
+    server.value = await api('admin/status')
+    clearTimeout(timer)
+    if (server.value.playback.probing) timer = setTimeout(load, 1500)
+  }
   catch (e) { notify(e.message) }
 }
 watch(() => app.refresh, load, { immediate: true })
@@ -64,14 +71,16 @@ function logout() {
         <div class="setting-row"><span>数据目录</span><b>{{ server.data }}</b></div>
         <div class="setting-row"><span>FFmpeg</span><b>{{ server.ffmpeg ? '可用' : '未找到，无法生成封面' }}</b></div>
         <div class="setting-row"><span>FFprobe</span><b>{{ server.ffprobe ? '可用' : '未找到，视频信息可能缺失' }}</b></div>
-        <div class="setting-row"><span>播放模式</span><b>原画直放</b></div>
+        <div class="setting-row"><span>播放模式</span><b>原画优先 · 自动兼容</b></div>
+        <div class="setting-row"><span>转码编码器</span><b>{{ server.playback.probing ? '正在试编码…' : encoderName[server.playback.encoder] || '不可用' }}</b></div>
+        <div class="setting-row"><span>可用编码器</span><b>{{ server.playback.available.map(n => encoderName[n]).join('、') || '无' }}</b></div>
       </section>
     </template>
     <section v-else class="panel">
       <h2 class="flex"><Smartphone /> 我的设备</h2>
       <div class="setting-row"><span>已连接</span><b>{{ locationHost }}</b></div>
       <div class="setting-row"><span>播放器版本</span><b>v{{ app.version }}</b></div>
-      <div class="setting-row"><span>播放模式</span><b>原画直放</b></div>
+      <div class="setting-row"><span>播放模式</span><b>原画优先 · 自动兼容</b></div>
       <p class="muted flex"><ShieldCheck /> 已配对设备共享观看进度，媒体库由主机管理。</p>
       <button class="btn" @click="logout"><LogOut /> 解除本机配对</button>
     </section>

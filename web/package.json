@@ -1,15 +1,16 @@
 {
   "name": "lanplayer-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "build": "vite build",
     "test:browser": "node tests/browser.mjs"
   },
   "dependencies": {
-    "vue": "3.5.47",
-    "@lucide/vue": "1.91.0"
+    "@lucide/vue": "1.91.0",
+    "hls.js": "1.7.5",
+    "vue": "3.5.47"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "6.1.1",

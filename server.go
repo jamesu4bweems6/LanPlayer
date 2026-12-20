@@ -23,6 +23,7 @@ type server struct {
 	ui              fs.FS
 	network         lan
 	tools           mediaTools
+	playback        *playbackEngine
 	pair            pairing
 	scan            *scanner
 	historyRevision atomic.Uint64
@@ -79,11 +80,13 @@ func newServer(ctx context.Context, data, base string, port int, local bool, ui 
 		return nil, err
 	}
 	s := &server{db: db, data: data, ui: ui, network: localNetwork(port, local), tools: findTools(base)}
+	s.playback = newPlaybackEngine(ctx, s.tools)
 	s.scan = newScanner(ctx, s)
 	return s, nil
 }
 
 func (s *server) close() {
+	s.playback.close()
 	s.scan.stop()
 	s.db.Close()
 }
@@ -99,6 +102,10 @@ func (s *server) handler() http.Handler {
 	m.HandleFunc("GET /api/videos/{id}", s.detail)
 	m.HandleFunc("GET /api/videos/{id}/stream", s.stream)
 	m.HandleFunc("GET /api/videos/{id}/cover", s.cover)
+	m.HandleFunc("GET /api/videos/{id}/playback", s.playbackInfo)
+	m.HandleFunc("GET /api/videos/{id}/subtitles/{track}", s.subtitles)
+	m.HandleFunc("GET /api/videos/{id}/preview", s.preview)
+	m.HandleFunc("GET /api/videos/{id}/hls/{part}", s.hls)
 	m.HandleFunc("POST /api/videos/{id}/progress", s.progress)
 	m.HandleFunc("DELETE /api/videos/{id}/progress", s.forget)
 	m.HandleFunc("GET /api/admin/status", s.status)

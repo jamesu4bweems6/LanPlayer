@@ -66,6 +66,7 @@ function parseRoute() {
 }
 export function updateRoute() {
   app.modal = ''
+  app.message = ''
   app.confirm = null
   route.value = parseRoute()
 }

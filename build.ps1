@@ -44,6 +44,7 @@ try {
     }
     Add-ProjectLicense 'Vue' (Join-Path $PSScriptRoot 'web\node_modules\vue')
     Add-ProjectLicense 'Lucide' (Join-Path $PSScriptRoot 'web\node_modules\@lucide\vue')
+    Add-ProjectLicense 'hls.js' (Join-Path $PSScriptRoot 'web\node_modules\hls.js')
 
     if ($WithFFmpeg) {
         [void][IO.Directory]::CreateDirectory((Join-Path $outDir 'bin'))
@@ -74,7 +75,7 @@ try {
     if ($Zip) {
         # Package only this build's files. Existing user data must never enter a release.
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $archivePath = Join-Path $dist 'LanPlayer-v0.1.0-windows-x64.zip'
+        $archivePath = Join-Path $dist 'LanPlayer-v0.2.0-windows-x64.zip'
         $stream = [IO.File]::Create($archivePath)
         try {
             $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)

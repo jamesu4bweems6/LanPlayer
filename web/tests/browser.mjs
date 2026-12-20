@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
+import { testPlayback } from './playback.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const exe = resolve(process.env.LANPLAYER_EXE || join(root, 'dist', 'LanPlayer', 'LanPlayer.exe'))
@@ -127,6 +128,7 @@ try {
   await btn(phone, '移除记录').tap()
   await btn(phone, '移除').tap()
   await phone.getByText('还没有观看记录').waitFor()
+  await testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, url })
   await link(pc, '设置').click()
   await btn(pc, '解除配对').click()
   await btn(pc, '确认解除').click()

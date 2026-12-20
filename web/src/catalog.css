@@ -53,6 +53,8 @@
 .search-box input { flex: 1; min-width: 0; background: transparent; outline: none; font-size: 16px; color: var(--text); height: 100% }
 .search-box:focus-within { border-color: #62c55c98; box-shadow: 0 0 0 3px #62c55c12 }
 .toolbar { margin-bottom: 25px; flex-wrap: wrap }
+.play-list-bar { margin: -6px 0 22px; flex-wrap: wrap }
+.play-list-bar small { font-size: 12px }
 .sort-menu { border-radius: 10px; background: #222523; padding-left: 12px; border: 1px solid #ffffff1c; gap: 3px }
 .sort-menu select { border: 0; height: 38px; padding-left: 2px; background: #222523 }
 .crumbs { margin: 0 0 22px; color: var(--muted); flex-wrap: wrap; font-size: 14px; overflow-wrap: anywhere }

@@ -116,9 +116,16 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 		args = append(args, lib)
 		if q.Has("folder") {
 			path := q.Get("folder")
-			where += " AND v.folder=?"
-			args = append(args, path)
-			if offset == 0 {
+			if q.Get("queue") == "tree" {
+				if path != "" {
+					where += " AND (v.folder=? OR substr(v.folder,1,length(?))=?)"
+					args = append(args, path, path+"/", path+"/")
+				}
+			} else {
+				where += " AND v.folder=?"
+				args = append(args, path)
+			}
+			if offset == 0 && !q.Has("queue") {
 				var err error
 				dirs, err = s.subfolders(lib, path)
 				if err != nil {
@@ -151,6 +158,34 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 	case "history":
 		where += " AND h.video IS NOT NULL"
 		order = "h.updated DESC"
+	}
+	if q.Has("queue") {
+		// Select lightweight queue entries across all pages of the active filter.
+		rows, err := s.db.Query("SELECT v.id,v.title FROM videos v LEFT JOIN history h ON h.video=v.id "+where+" ORDER BY "+order, args...)
+		if err != nil {
+			dbError(w, err)
+			return
+		}
+		defer rows.Close()
+		type entry struct {
+			ID    int64  `json:"id"`
+			Title string `json:"title"`
+		}
+		items := []entry{}
+		for rows.Next() {
+			var item entry
+			if err = rows.Scan(&item.ID, &item.Title); err != nil {
+				dbError(w, err)
+				return
+			}
+			items = append(items, item)
+		}
+		if err = rows.Err(); err != nil {
+			dbError(w, err)
+			return
+		}
+		reply(w, items)
+		return
 	}
 	const pageSize = 48
 	list, err := s.selectVideos(where+" ORDER BY "+order+" LIMIT ? OFFSET ?", append(args, pageSize+1, max(offset, 0))...)

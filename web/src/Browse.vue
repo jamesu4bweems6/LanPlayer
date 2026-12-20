@@ -1,7 +1,8 @@
 <script setup>
 import { ref, computed, watch, onUnmounted, onMounted } from 'vue'
-import { Search, ChevronRight, Plus, Folder, LayoutGrid, LoaderCircle, FolderOpen, History, X, ArrowLeft, ArrowDownUp } from '@lucide/vue'
-import { app, route, back, api } from './state'
+import { Search, ChevronRight, Plus, Folder, LayoutGrid, LoaderCircle, FolderOpen, History, X, ArrowLeft, ArrowDownUp, Shuffle, ListVideo } from '@lucide/vue'
+import { app, route, back, api, notify } from './state'
+import { launchQueue } from './queue'
 import LibraryTile from './LibraryTile.vue'
 import VideoCard from './VideoCard.vue'
 
@@ -28,6 +29,21 @@ const empty = computed(() => {
 })
 const folderLink = path => '#lib/' + id + '?folder=' + encodeURIComponent(path) + '&sort=' + sort.value
 
+function parameters() {
+  const params = new URLSearchParams()
+  if (page === 'lib') {
+    params.set('lib', id)
+    if (folder !== null) params.set('folder', folder)
+  }
+  if (page === 'search') params.set('q', term.value.trim())
+  params.set('sort', sort.value)
+  params.set('filter', page === 'history' ? 'history' : filter.value)
+  return params
+}
+async function playList(random) {
+  try { await launchQueue(parameters(), random) }
+  catch (e) { notify(e.message) }
+}
 async function load(append = false) {
   const current = ++requestId
   if (page === 'libraries' || (page === 'lib' && !library.value)) return
@@ -37,14 +53,7 @@ async function load(append = false) {
     more.value = false
     return
   }
-  const params = new URLSearchParams()
-  if (page === 'lib') {
-    params.set('lib', id)
-    if (folder !== null) params.set('folder', folder)
-  }
-  if (page === 'search') params.set('q', term.value.trim())
-  params.set('sort', sort.value)
-  params.set('filter', page === 'history' ? 'history' : filter.value)
+  const params = parameters()
   if (append) params.set('offset', files.value.length)
   busy.value = true
   error.value = ''
@@ -110,6 +119,11 @@ onUnmounted(() => { clearTimeout(debounce); requestId++ })
           <option value="duration">时长</option><option value="size">大小</option>
         </select>
       </label>
+    </div>
+    <div v-if="(files.length || dirs.length) && page !== 'history'" class="play-list-bar flex">
+      <button class="btn small primary" @click="playList(false)"><ListVideo /> 顺序播放</button>
+      <button class="btn small" @click="playList(true)"><Shuffle /> 随机播放</button>
+      <small v-if="dirs.length">包含子文件夹</small>
     </div>
     <nav v-if="folder !== null" class="crumbs flex">
       <a :href="folderLink('')">根目录</a>
