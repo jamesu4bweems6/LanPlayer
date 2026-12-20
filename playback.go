@@ -14,22 +14,25 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
 )
 
 type playbackEngine struct {
-	tools    mediaTools
-	ctx      context.Context
-	cancel   context.CancelFunc
-	ready    chan struct{}
-	workers  chan struct{}
-	aux      chan struct{}
-	mu       sync.Mutex
-	encoders []string
-	selected string
-	cache    map[string]any
+	tools     mediaTools
+	ctx       context.Context
+	cancel    context.CancelFunc
+	ready     chan struct{}
+	workers   chan struct{}
+	aux       chan struct{}
+	mu        sync.Mutex
+	encoders  []string
+	selected  string
+	preferred string
+	jobs      map[*job]job
+	cache     map[string]any
 }
 
 type capabilities struct {
@@ -54,6 +57,9 @@ func (p *playbackEngine) capabilities() capabilities {
 	out := capabilities{
 		Encoder: p.selected, Available: append([]string{}, p.encoders...),
 		Preview: p.tools.ffmpeg != "", Remux: p.tools.mask() == 3, Active: len(p.workers),
+	}
+	if slices.Contains(p.encoders, p.preferred) {
+		out.Encoder = p.preferred
 	}
 	select {
 	case <-p.ready:
@@ -272,7 +278,14 @@ func (s *server) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	info := s.playback.tracks(r.Context(), f)
 	info.Subtitles = append(append([]track{}, info.Subtitles...), externalTracks(f)...)
-	reply(w, map[string]any{"info": info, "capabilities": s.playback.capabilities()})
+	caps := s.playback.capabilities()
+	if !current(r).Transcode || !s.config.get().Enabled {
+		caps.Encoder = ""
+		caps.Remux = false
+		caps.Available = nil
+		caps.Probing = false
+	}
+	reply(w, map[string]any{"info": info, "capabilities": caps})
 }
 
 func (s *server) preview(w http.ResponseWriter, r *http.Request) {

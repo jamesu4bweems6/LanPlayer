@@ -4,7 +4,7 @@ import { FolderOpen, Folder, ArrowUp, HardDrive, LoaderCircle, ChevronRight, Che
 import { api, sync, notify, kindNames } from './state'
 import Sheet from './Sheet.vue'
 const emit = defineEmits(['close'])
-const form = reactive({ name: '', root: '', kind: 'video' })
+const form = reactive({ name: '', root: '', kind: 'video', pin: '' })
 const browsing = ref(false)
 const listing = ref({ path: '', directories: [] })
 const busy = ref(false)
@@ -75,6 +75,7 @@ async function submit() {
         <small>自动扫描子文件夹，原始视频保持不变。</small>
       </label>
       <label class="field">媒体库名称<input v-model.trim="form.name" required maxlength="60" placeholder="例如 家庭录像"></label>
+      <label class="field">访问 PIN（可选）<input v-model="form.pin" type="password" autocomplete="new-password" inputmode="numeric" maxlength="8" pattern="[0-9]{4,8}" placeholder="4 至 8 位数字，留空免验证"></label>
       <div class="field">媒体库类型
         <div class="segments">
           <button v-for="(label, key) in kindNames" :key="key" type="button" :class="{ selected: form.kind === key }"

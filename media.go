@@ -172,12 +172,17 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) cover(w http.ResponseWriter, r *http.Request) {
 	id := idOf(r)
+	var poster []byte
+	if s.db.QueryRow("SELECT image FROM posters WHERE video=?", id).Scan(&poster) == nil {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(poster)
+		return
+	}
 	var stamp int64
 	if err := s.db.QueryRow("SELECT cover FROM videos WHERE id=?", id).Scan(&stamp); err != nil || stamp == 0 {
 		fail(w, 404, "封面暂不可用")
 		return
 	}
-	w.Header().Set("Cache-Control", "private, max-age=600")
 	w.Header().Set("Content-Type", "image/jpeg")
 	http.ServeFile(w, r, s.coverPath(id, stamp))
 }

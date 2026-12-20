@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, onUnmounted } from 'vue'
-import { Trash2, Plus, FolderOpen, RefreshCw, Monitor, LogOut, ShieldCheck, ChevronRight, HardDrive, Smartphone } from '@lucide/vue'
+import { Trash2, Plus, FolderOpen, RefreshCw, Monitor, LogOut, ShieldCheck, ChevronRight, HardDrive, Smartphone, Server } from '@lucide/vue'
 import { api, app, ask, notify, sync, kindNames } from './state'
 import Connect from './Connect.vue'
 
@@ -65,6 +65,7 @@ function logout() {
         </div>
       </section>
       <Connect wide />
+      <a class="admin-entry panel flex" href="#admin"><Server /><span class="grow"><b>管理后台</b><small>用户、设备、播放状态和系统服务</small></span><ChevronRight /></a>
       <section v-if="server" class="panel">
         <h2 class="flex"><Monitor /> 主机服务</h2>
         <div class="setting-row"><span>版本</span><b>LanPlayer v{{ app.version }}</b></div>

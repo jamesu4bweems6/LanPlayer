@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref, computed } from 'vue'
 import { Smartphone, Unlink, QrCode, MonitorSmartphone, RefreshCw, KeyRound, WifiOff, Copy, Check } from '@lucide/vue'
-import { api, date } from './state'
+import { api, date, ago, size, time } from './state'
 
 defineProps({ wide: Boolean })
 const devices = ref([])
@@ -16,13 +16,20 @@ const error = ref('')
 const revoke = ref(0)
 const copied = ref(false)
 const paired = ref(false)
+const users = ref([])
+const selected = ref(1)
+const codeUser = ref(0)
 let poll, tick
 let generation = 0
 async function load() {
   const current = generation
   try {
-    const data = await api('admin/devices')
+    const [data, accounts] = await Promise.all([api('admin/devices'), api('admin/users')])
     if (generation !== current) return
+    users.value = accounts.filter(user => user.enabled)
+    if (!loaded.value && data.user) selected.value = data.user
+    if (!users.value.some(u => u.id === selected.value)) selected.value = 1
+    codeUser.value = data.user
     if (code.value && !data.code && data.devices.some(d => !devices.value.some(old => old.id === d.id))) paired.value = true
     code.value = data.code
     remaining.value = data.ttl
@@ -35,8 +42,9 @@ async function load() {
 async function generate() {
   error.value = ''
   try {
-    const data = await api('admin/code', 'POST')
+    const data = await api('admin/code', 'POST', { user: selected.value })
     generation++
+    codeUser.value = selected.value
     code.value = data.code
     paired.value = false
     remaining.value = data.ttl
@@ -85,7 +93,12 @@ onUnmounted(() => { clearInterval(poll); clearInterval(tick) })
               <Check v-if="copied" class="accent" /><Copy v-else />
             </button>
           </div>
-          <div v-if="code" class="code-line flex">
+          <label class="assign-account flex">配对用户
+            <select v-model="selected" aria-label="配对用户">
+              <option v-for="u in users" :key="u.id" :value="u.id">{{ u.name }}</option>
+            </select>
+          </label>
+          <div v-if="code && codeUser === selected" class="code-line flex">
             <strong>{{ code }}</strong>
             <small>{{ Math.floor(remaining / 60) }}:{{ String(remaining % 60).padStart(2, '0') }} 后失效</small>
             <button class="icon" aria-label="刷新配对码" @click="generate"><RefreshCw /></button>
@@ -104,7 +117,15 @@ onUnmounted(() => { clearInterval(poll); clearInterval(tick) })
       </div>
       <div v-for="d in devices" :key="d.id" class="device-row flex">
         <Smartphone />
-        <div class="grow"><strong>{{ d.name }}</strong><small>有效期至 {{ date(d.expires) }}</small></div>
+        <div class="grow">
+          <strong>{{ d.name }}</strong>
+          <span class="device-state" :class="{ accent: d.enabled && d.presence.online }">{{ !d.enabled ? '已停用' : d.presence.online ? '在线' : '离线' }}</span>
+          <small>{{ d.username }} · {{ d.presence.ip || '暂无连接记录' }}</small>
+          <small v-if="d.presence.title" class="now-playing">{{ d.presence.paused ? '已暂停' : '正在播放' }} · {{ d.presence.title }}</small>
+          <small v-if="d.presence.title">{{ time(d.presence.position) }} / {{ time(d.presence.duration) }} · {{ d.presence.mode }}</small>
+          <small v-if="d.presence.online">{{ size(d.presence.rate) }}/s · 有效期至 {{ date(d.expires) }}</small>
+          <small v-else>{{ d.presence.seen ? ago(d.presence.seen) + '活跃 · ' : '' }}有效期至 {{ date(d.expires) }}</small>
+        </div>
         <template v-if="revoke === d.id">
           <button class="btn small" @click="revoke = 0">取消</button>
           <button class="btn small danger" @click="remove(d.id)">确认解除</button>

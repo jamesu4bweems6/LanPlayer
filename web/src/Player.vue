@@ -76,12 +76,29 @@ function toggle() {
 function playing() {
   stopNext()
   stream.markPlaying()
+  report()
   wake()
 }
 function onPause() {
   if (!player.value?.paused) return
   stream.markPaused()
   save()
+  report()
+}
+async function report() {
+  if (!loaded.value || !item.value || !duration.value || !player.value) return
+  const videoId = item.value.id
+  try {
+    await api('videos/' + videoId + '/activity', 'POST', {
+      position: Math.min(player.value.currentTime, duration.value), duration: duration.value,
+      mode: actual.value, paused: player.value.paused,
+    })
+  } catch (e) {
+    if (e.message === '内容已移除或不存在' && item.value?.id === videoId) {
+      stream.detach()
+      error.value = '内容不可用或媒体库权限已变更'
+    }
+  }
 }
 function onTime() {
   const el = player.value
@@ -289,7 +306,7 @@ onMounted(() => {
   window.addEventListener('pagehide', save)
   document.addEventListener('visibilitychange', save)
   document.addEventListener('fullscreenchange', onFull)
-  interval = setInterval(save, 5000)
+  interval = setInterval(() => { save(); report() }, 5000)
   openVideo(id, true)
 })
 onBeforeUnmount(() => {
@@ -304,6 +321,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', save)
   document.removeEventListener('visibilitychange', save)
   document.removeEventListener('fullscreenchange', onFull)
+  api('idle', 'POST').catch(() => {})
   stream.detach()
 })
 </script>

@@ -1,14 +1,25 @@
 <script setup>
 import { ref, computed, watch, onUnmounted, onMounted } from 'vue'
 import { Search, ChevronRight, Plus, Folder, LayoutGrid, LoaderCircle, FolderOpen, History, X, ArrowLeft, ArrowDownUp, Shuffle, ListVideo } from '@lucide/vue'
-import { app, route, back, api, notify } from './state'
+import { LockKeyhole, Heart } from '@lucide/vue'
+import { app, route, back, api, notify, sync } from './state'
 import { launchQueue } from './queue'
 import LibraryTile from './LibraryTile.vue'
 import VideoCard from './VideoCard.vue'
 
 const { page, query, id } = route.value
 const library = computed(() => app.libraries.find(l => l.id === id))
-const title = computed(() => ({ search: '搜索', history: '观看记录', libraries: '媒体库' }[page] || library.value?.name || '媒体库'))
+const title = computed(() => ({ search: '搜索', favorites: '我的收藏', history: '观看记录', libraries: '媒体库' }[page] || library.value?.name || '媒体库'))
+const pin = ref('')
+const unlockError = ref('')
+async function unlock(lock = false) {
+  unlockError.value = ''
+  try {
+    await api('libraries/' + id + '/unlock', lock ? 'DELETE' : 'POST', lock ? null : { pin: pin.value })
+    pin.value = ''
+    await sync(true)
+  } catch (e) { unlockError.value = e.message; if (lock) notify(e.message) }
+}
 const input = ref()
 const term = ref(query.get('q') || '')
 const folder = query.get('folder')
@@ -24,6 +35,7 @@ let requestId = 0, debounce
 const empty = computed(() => {
   if (page === 'search') return term.value.trim() ? '没有找到匹配的视频' : '输入视频名称或文件夹名称'
   if (page === 'history') return '还没有观看记录'
+  if (page === 'favorites') return '还没有收藏，打开视频详情即可添加'
   if (filter.value) return '没有符合条件的视频'
   return app.scan.running ? '正在查找视频…' : '此处还没有视频'
 })
@@ -37,7 +49,7 @@ function parameters() {
   }
   if (page === 'search') params.set('q', term.value.trim())
   params.set('sort', sort.value)
-  params.set('filter', page === 'history' ? 'history' : filter.value)
+  params.set('filter', ['history', 'favorites'].includes(page) ? page : filter.value)
   return params
 }
 async function playList(random) {
@@ -46,7 +58,11 @@ async function playList(random) {
 }
 async function load(append = false) {
   const current = ++requestId
-  if (page === 'libraries' || (page === 'lib' && !library.value)) return
+  if (page === 'libraries' || (page === 'lib' && (!library.value || library.value.locked))) {
+    files.value = []
+    dirs.value = []
+    return
+  }
   if (page === 'search' && !term.value.trim()) {
     files.value = []
     busy.value = false
@@ -78,7 +94,7 @@ function change() {
 }
 watch([term, sort, filter], change)
 watch(() => app.refresh, () => {
-  if (files.value.length <= 48) load()
+  if (files.value.length <= 48 || library.value?.locked || !library.value || page === 'favorites') load()
 })
 onMounted(() => { input.value?.focus(); load() })
 onUnmounted(() => { clearTimeout(debounce); requestId++ })
@@ -88,11 +104,19 @@ onUnmounted(() => { clearTimeout(debounce); requestId++ })
   <div class="page-title flex">
     <button v-if="page === 'lib' || page === 'search'" class="icon back" aria-label="返回" @click="back('libraries')"><ArrowLeft /></button>
     <h1 class="truncate">{{ title }}</h1>
-    <span v-if="library" class="count">{{ library.count }}</span>
+    <span v-if="library && !library.locked" class="count">{{ library.count }}</span>
     <div class="grow"></div>
+    <button v-if="library?.protected && !library.locked && !app.host" class="btn small" @click="unlock(true)"><LockKeyhole /> 锁定</button>
     <button v-if="page === 'libraries' && app.host" class="btn primary" @click="app.modal = 'library'"><Plus /> 添加媒体库</button>
   </div>
-  <template v-if="page === 'libraries' || (page === 'lib' && !library)">
+  <form v-if="library?.locked" class="panel unlock-panel" @submit.prevent="unlock()">
+    <LockKeyhole class="accent" :size="34" /><h2>解锁媒体库</h2>
+    <p class="muted">本次解锁在当前设备上有效 12 小时。</p>
+    <label class="field">访问 PIN<input v-model="pin" type="password" required inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" maxlength="8" placeholder="输入 4 至 8 位数字"></label>
+    <p v-if="unlockError" class="error">{{ unlockError }}</p>
+    <button class="btn primary">解锁</button>
+  </form>
+  <template v-else-if="page === 'libraries' || (page === 'lib' && !library)">
     <div v-if="app.libraries.length" class="grid">
       <LibraryTile v-for="l in app.libraries" :key="l.id" :library="l" />
     </div>
@@ -141,7 +165,7 @@ onUnmounted(() => { clearTimeout(debounce); requestId++ })
     <div v-else-if="!files.length && !dirs.length" class="empty">
       <LoaderCircle v-if="busy" class="spin" />
       <template v-else>
-        <History v-if="page === 'history'" :size="42" /><Search v-else-if="page === 'search'" :size="42" /><Folder v-else :size="42" />
+        <History v-if="page === 'history'" :size="42" /><Heart v-else-if="page === 'favorites'" :size="42" /><Search v-else-if="page === 'search'" :size="42" /><Folder v-else :size="42" />
         <p>{{ empty }}</p>
       </template>
     </div>

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -17,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "0.2.0"
+const version = "1.0.0"
 
 //go:embed all:web/dist
 var assets embed.FS
@@ -32,7 +33,17 @@ func main() {
 	data := flag.String("data", filepath.Join(base, "data"), "数据库和封面缓存目录")
 	noOpen := flag.Bool("no-open", false, "不自动打开浏览器")
 	local := flag.Bool("local-only", false, "仅允许主机本地访问")
+	noTray := flag.Bool("no-tray", false, "在控制台运行，不启用系统托盘")
 	flag.Parse()
+	portFlag := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "port" {
+			portFlag = true
+		}
+	})
+	if !portFlag {
+		*port = savedPort(*data)
+	}
 
 	ip := "0.0.0.0"
 	if *local {
@@ -54,7 +65,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer app.close()
+	if runtime.GOOS != "windows" {
+		*noTray = true
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d", *port)
+	app.desktop = &desktopService{exe: exe, data: app.data, url: url, local: *local, noTray: *noTray, quiet: *noOpen, cancel: cancel}
 	server := &http.Server{Handler: app.handler(), ReadHeaderTimeout: 8 * time.Second,
 		IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32 << 10}
 	stopped := make(chan struct{})
@@ -67,7 +82,7 @@ func main() {
 			server.Close()
 		}
 	}()
-	url := fmt.Sprintf("http://127.0.0.1:%d", *port)
+
 	fmt.Printf("\n  LanPlayer v%s\n\n  主机管理    %s\n", version, url)
 	for _, addr := range app.network.urls() {
 		fmt.Println("  手机访问   ", addr)
@@ -81,9 +96,23 @@ func main() {
 			log.Printf("请手动打开 %s", url)
 		}
 	}
-	if err = server.Serve(ln); err != nil && err != http.ErrServerClosed {
-		log.Print(err)
-		cancel()
+	go func() {
+		if err := server.Serve(ln); err != nil && err != http.ErrServerClosed {
+			log.Print(err)
+			cancel()
+		}
+	}()
+	if !*noTray {
+		runTray(ctx, app)
 	}
 	<-stopped
+	app.close()
+	if app.desktop.restarting.Load() {
+		cmd := exec.Command(exe, app.desktop.args(*noOpen)...)
+		if err := cmd.Start(); err != nil {
+			log.Printf("重启失败：%v", err)
+		} else {
+			cmd.Process.Release()
+		}
+	}
 }

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { Film, Play, Check, X } from '@lucide/vue'
+import { Film, Play, Check, X, Heart } from '@lucide/vue'
 import { time, ago, resolution, cover, api, ask, notify } from './state'
 
 const props = defineProps({ item: Object, wide: Boolean, resume: Boolean, history: Boolean })
@@ -26,6 +26,7 @@ function forget() {
         <span v-if="item.height" class="tag res">{{ resolution(item) }}</span>
         <span v-if="item.duration" class="tag runtime">{{ time(item.duration) }}</span>
         <span v-if="item.ended" class="played"><Check :size="14" :stroke-width="3" /></span>
+        <span v-if="item.favorite" class="favorite-mark"><Heart :size="15" fill="currentColor" /></span>
         <div v-if="item.position && !item.ended" class="track">
           <i :style="{ width: (100 * item.position / item.duration) + '%' }" />
         </div>
@@ -39,6 +40,7 @@ function forget() {
         <small v-if="resume || history" class="truncate">
           {{ ago(item.updated) }} · {{ item.ended ? '已看完' : '剩余 ' + time(item.duration - item.position) }}
         </small>
+        <small v-else-if="item.year || item.genre" class="truncate">{{ [item.year, item.genre].filter(Boolean).join(' · ') }}</small>
       </div>
       <button v-if="history" class="icon" aria-label="移除记录" @click="forget"><X /></button>
     </div>

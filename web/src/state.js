@@ -1,7 +1,7 @@
 import { reactive, shallowRef } from 'vue'
 
 export const app = reactive({
-  authorized: false, host: false, version: '', ready: false, offline: '',
+  authorized: false, host: false, version: '', ready: false, offline: '', user: {},
   libraries: [], scan: {}, historyRevision: 0, refresh: 0, modal: '', message: '', confirm: null,
 })
 
@@ -14,11 +14,13 @@ export function notify(message) {
 
 export async function api(path, method = 'GET', data) {
   const opts = { method, headers: { 'X-LanPlayer': '1' } }
-  if (data) {
+  if (data instanceof Blob) {
+    opts.body = data
+  } else if (data) {
     opts.body = JSON.stringify(data)
     opts.headers['Content-Type'] = 'application/json'
   }
-  if (path.endsWith('/progress')) opts.keepalive = true
+  if (path.endsWith('/progress') || path === 'idle') opts.keepalive = true
   let response
   try {
     response = await fetch('/api/' + path, opts)
@@ -50,8 +52,10 @@ export async function sync(force = false) {
   if (!app.authorized) return
   const data = await api('libraries')
   const changed = force || app.scan.running || data.scan.running || app.scan.revision !== data.scan.revision
+    || JSON.stringify(app.libraries) !== JSON.stringify(data.libraries)
     || app.historyRevision !== data.historyRevision
   app.libraries = data.libraries
+  app.user = data.user
   app.scan = data.scan
   app.historyRevision = data.historyRevision
   if (changed) app.refresh++

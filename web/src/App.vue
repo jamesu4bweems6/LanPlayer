@@ -1,6 +1,6 @@
 <script setup>
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { House, LibraryBig, History, Settings, Search, Smartphone, RefreshCw, LoaderCircle, WifiOff } from '@lucide/vue'
+import { House, LibraryBig, History, Settings, Search, Smartphone, RefreshCw, LoaderCircle, WifiOff, Heart } from '@lucide/vue'
 import { app, route, updateRoute, session, sync, notify } from './state'
 import Home from './Home.vue'
 import Browse from './Browse.vue'
@@ -11,10 +11,11 @@ import Pair from './Pair.vue'
 import Connect from './Connect.vue'
 import NewLibrary from './NewLibrary.vue'
 import Sheet from './Sheet.vue'
+import AdminDashboard from './AdminDashboard.vue'
 
 const nav = [
   ['home', House, '首页'], ['libraries', LibraryBig, '媒体库'],
-  ['history', History, '观看记录'], ['settings', Settings, '设置'],
+  ['favorites', Heart, '收藏'], ['history', History, '观看记录'], ['settings', Settings, '设置'],
 ]
 const scrolled = ref(false)
 const confirmError = ref('')
@@ -71,6 +72,11 @@ onMounted(async () => {
   window.addEventListener('scroll', onScroll, { passive: true })
   document.addEventListener('visibilitychange', refresh)
   await session()
+  if (route.value.page === 'connect' && app.host) {
+    history.replaceState(history.state, '', '#home')
+    updateRoute()
+    app.modal = 'connect'
+  }
   poll = setTimeout(refresh, 2000)
 })
 onUnmounted(() => {
@@ -89,12 +95,13 @@ onUnmounted(() => {
   </main>
   <Pair v-else-if="!app.authorized" />
   <Player v-else-if="route.page === 'play'" :key="route.raw" />
+  <AdminDashboard v-else-if="route.page === 'admin' && app.host" />
   <template v-else>
     <header class="topbar" :class="{ scrolled }">
       <div class="shell flex">
         <a class="brand" href="#home"><img src="/logo.svg" alt="">LanPlayer</a>
         <nav class="desktop">
-          <a v-for="[to, icon, title] of nav.slice(0, 3)" :key="to" :href="'#' + to"
+          <a v-for="[to, icon, title] of nav.slice(0, 4)" :key="to" :href="'#' + to"
              :class="{ active: route.page === to || (to === 'libraries' && route.page === 'lib') }">
             <component :is="icon" />{{ title }}
           </a>
@@ -114,7 +121,7 @@ onUnmounted(() => {
         <span v-if="app.scan.total"> · {{ app.scan.done }} / {{ app.scan.total }}</span>
       </a>
       <Home v-if="route.page === 'home'" />
-      <SettingsPage v-else-if="route.page === 'settings'" />
+      <SettingsPage v-else-if="route.page === 'settings'" :key="route.raw" />
       <Details v-else-if="route.page === 'item'" :key="route.raw" />
       <Browse v-else :key="route.raw" />
     </main>

@@ -37,7 +37,7 @@ watch(() => app.refresh, load, { immediate: true })
       </section>
       <Connect wide />
     </div>
-    <div v-else class="empty"><Monitor :size="42" /><h2>还没有媒体库</h2><p>请先在主机上添加视频文件夹。</p></div>
+    <div v-else class="empty"><Monitor :size="42" /><h2>暂无可访问的媒体库</h2><p>请在主机上为「{{ app.user.name }}」分配媒体库。</p></div>
   </template>
   <template v-else>
     <Row title="我的媒体" to="#libraries" shape="tiles">
@@ -47,12 +47,15 @@ watch(() => app.refresh, load, { immediate: true })
     <Row v-if="home.continue.length" title="继续观看" to="#history">
       <VideoCard v-for="v in home.continue" :key="v.id" :item="v" wide resume />
     </Row>
+    <Row v-if="home.favorites?.length" title="我的收藏" to="#favorites">
+      <VideoCard v-for="v in home.favorites" :key="v.id" :item="v" wide />
+    </Row>
     <template v-for="lib in home.libraries" :key="lib.id">
       <Row v-if="home.latest[lib.id]?.length" :title="'最近添加 · ' + lib.name" :to="'#lib/' + lib.id" :shape="lib.kind">
         <VideoCard v-for="v in home.latest[lib.id]" :key="v.id" :item="v" />
       </Row>
     </template>
-    <div v-if="!home.libraries.some(lib => lib.count) && !app.scan.running" class="empty">
+    <div v-if="!home.libraries.some(lib => lib.count || lib.locked) && !app.scan.running" class="empty">
       <LibraryBig :size="42" /><h2>还没有发现视频</h2>
       <a v-if="app.host" href="#settings" class="btn">检查媒体库 <ChevronRight /></a>
     </div>

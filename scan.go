@@ -174,6 +174,7 @@ type entry struct {
 // Index names first so that large libraries are browsable during thumbnail generation.
 func (a *scanner) scanLibrary(l library, dirs, cached map[string]bool) (string, error) {
 	var found []entry
+	extras := sidecars{}
 	skipped := 0
 	err := filepath.WalkDir(l.Root, func(path string, d fs.DirEntry, err error) error {
 		if a.ctx.Err() != nil {
@@ -201,7 +202,17 @@ func (a *scanner) scanLibrary(l library, dirs, cached map[string]bool) (string, 
 			}
 			return nil
 		}
-		if mediaType(path) == "" || !d.Type().IsRegular() {
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		if mediaType(path) == "" {
+			switch strings.ToLower(filepath.Ext(path)) {
+			case ".json", ".nfo", ".jpg", ".jpeg", ".png", ".webp":
+				if rel, e := filepath.Rel(l.Root, path); e == nil {
+					file := filepath.ToSlash(rel)
+					extras[strings.ToLower(file)] = file
+				}
+			}
 			return nil
 		}
 		info, err := d.Info()
@@ -221,6 +232,9 @@ func (a *scanner) scanLibrary(l library, dirs, cached map[string]bool) (string, 
 	}
 	work, err := a.index(l, found, skipped == 0, cached)
 	if err != nil {
+		return "", err
+	}
+	if err = a.importMetadata(l, found, extras); err != nil {
 		return "", err
 	}
 	a.mu.Lock()
@@ -286,7 +300,7 @@ func (a *scanner) index(l library, files []entry, prune bool, cached map[string]
 	}
 	defer tx.Rollback()
 	var work []entry
-	for _, f := range files {
+	for i, f := range files {
 		prev, ok := old[f.file]
 		delete(old, f.file)
 		switch {
@@ -311,6 +325,7 @@ func (a *scanner) index(l library, files []entry, prune bool, cached map[string]
 		default:
 			f = prev
 		}
+		files[i].id = f.id
 		if f.cover > 0 && cached != nil && !cached[filepath.Base(a.coverPath(f.id, f.cover))] {
 			f.cover = 0
 			f.inspected &^= 2

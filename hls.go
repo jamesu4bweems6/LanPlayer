@@ -183,9 +183,12 @@ func segmentArgs(f sourceFile, from, to boundary, audio track, q, enc string) []
 
 func (p *playbackEngine) segment(ctx context.Context, f sourceFile, from, to boundary, audio track, q string) ([]byte, error) {
 	caps := p.capabilities()
+	p.mu.Lock()
+	pool := p.workers
+	p.mu.Unlock()
 	run := func(encoder string) ([]byte, error) {
 		args := segmentArgs(f, from, to, audio, q, encoder)
-		return p.command(ctx, p.workers, 40*time.Second, p.tools.ffmpeg, nil, 64<<20, args...)
+		return p.command(ctx, pool, 40*time.Second, p.tools.ffmpeg, nil, 64<<20, args...)
 	}
 	b, err := run(caps.Encoder)
 	if (err != nil || len(b) == 0) && ctx.Err() == nil && q != "copy" && caps.Encoder != "libx264" && slices.Contains(caps.Available, "libx264") {
@@ -200,6 +203,10 @@ func (p *playbackEngine) segment(ctx context.Context, f sourceFile, from, to bou
 }
 
 func (s *server) hls(w http.ResponseWriter, r *http.Request) {
+	if !current(r).Transcode || !s.config.get().Enabled {
+		fail(w, 403, "主机未授权转码或转封装")
+		return
+	}
 	ctx := r.Context()
 	q := r.URL.Query().Get("quality")
 	if _, ok := qualities[q]; !ok && q != "copy" {
@@ -262,6 +269,8 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "分片不存在")
 		return
 	}
+	done := p.addJob(job{Video: idOf(r), User: current(r).Name, Quality: q, Segment: i, Started: now()})
+	defer done()
 	b, err := p.segment(ctx, f, bounds[i], bounds[i+1], audio, q)
 	if err != nil || len(b) == 0 {
 		fail(w, 502, "视频处理失败，请切换画质或音轨")

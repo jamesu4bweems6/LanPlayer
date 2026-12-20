@@ -25,6 +25,10 @@ type server struct {
 	tools           mediaTools
 	playback        *playbackEngine
 	pair            pairing
+	live            liveState
+	config          serviceConfig
+	desktop         *desktopService
+	started         int64
 	scan            *scanner
 	historyRevision atomic.Uint64
 }
@@ -79,8 +83,13 @@ func newServer(ctx context.Context, data, base string, port int, local bool, ui 
 		db.Close()
 		return nil, err
 	}
-	s := &server{db: db, data: data, ui: ui, network: localNetwork(port, local), tools: findTools(base)}
+	if err = migrate(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	s := &server{started: now(), db: db, data: data, ui: ui, network: localNetwork(port, local), tools: findTools(base)}
 	s.playback = newPlaybackEngine(ctx, s.tools)
+	s.config.load(s)
 	s.scan = newScanner(ctx, s)
 	return s, nil
 }
@@ -97,17 +106,37 @@ func (s *server) handler() http.Handler {
 	m.HandleFunc("POST /api/pair", s.authorize)
 	m.HandleFunc("POST /api/logout", s.logout)
 	m.HandleFunc("GET /api/home", s.home)
+	m.HandleFunc("POST /api/libraries/{id}/unlock", s.unlock)
+	m.HandleFunc("DELETE /api/libraries/{id}/unlock", s.unlock)
+	m.HandleFunc("PUT /api/videos/{id}/favorite", s.videoRoute(s.favorite))
+	m.HandleFunc("DELETE /api/videos/{id}/favorite", s.videoRoute(s.favorite))
+	m.HandleFunc("POST /api/videos/{id}/activity", s.videoRoute(s.activity))
+	m.HandleFunc("POST /api/idle", s.idle)
+	m.HandleFunc("GET /api/admin/users", s.users)
+	m.HandleFunc("POST /api/admin/users", s.saveUser)
+	m.HandleFunc("PUT /api/admin/users/{id}", s.saveUser)
+	m.HandleFunc("DELETE /api/admin/users/{id}", s.deleteUser)
+	m.HandleFunc("PUT /api/admin/libraries/{id}", s.editLibrary)
+	m.HandleFunc("PUT /api/admin/videos/{id}/metadata", s.editMetadata)
+	m.HandleFunc("DELETE /api/admin/videos/{id}/metadata", s.editMetadata)
+	m.HandleFunc("PUT /api/admin/videos/{id}/poster", s.uploadPoster)
+	m.HandleFunc("DELETE /api/admin/videos/{id}/poster", s.uploadPoster)
+	m.HandleFunc("GET /api/admin/overview", s.overview)
+	m.HandleFunc("PUT /api/admin/config", s.configure)
+	m.HandleFunc("POST /api/admin/cache", s.clearCache)
+	m.HandleFunc("POST /api/admin/restart", s.restart)
+	m.HandleFunc("PUT /api/admin/startup", s.startup)
 	m.HandleFunc("GET /api/libraries", s.libraries)
 	m.HandleFunc("GET /api/videos", s.videos)
-	m.HandleFunc("GET /api/videos/{id}", s.detail)
-	m.HandleFunc("GET /api/videos/{id}/stream", s.stream)
-	m.HandleFunc("GET /api/videos/{id}/cover", s.cover)
-	m.HandleFunc("GET /api/videos/{id}/playback", s.playbackInfo)
-	m.HandleFunc("GET /api/videos/{id}/subtitles/{track}", s.subtitles)
-	m.HandleFunc("GET /api/videos/{id}/preview", s.preview)
-	m.HandleFunc("GET /api/videos/{id}/hls/{part}", s.hls)
-	m.HandleFunc("POST /api/videos/{id}/progress", s.progress)
-	m.HandleFunc("DELETE /api/videos/{id}/progress", s.forget)
+	m.HandleFunc("GET /api/videos/{id}", s.videoRoute(s.detail))
+	m.HandleFunc("GET /api/videos/{id}/stream", s.videoRoute(s.stream))
+	m.HandleFunc("GET /api/videos/{id}/cover", s.videoRoute(s.cover))
+	m.HandleFunc("GET /api/videos/{id}/playback", s.videoRoute(s.playbackInfo))
+	m.HandleFunc("GET /api/videos/{id}/subtitles/{track}", s.videoRoute(s.subtitles))
+	m.HandleFunc("GET /api/videos/{id}/preview", s.videoRoute(s.preview))
+	m.HandleFunc("GET /api/videos/{id}/hls/{part}", s.videoRoute(s.hls))
+	m.HandleFunc("POST /api/videos/{id}/progress", s.videoRoute(s.progress))
+	m.HandleFunc("DELETE /api/videos/{id}/progress", s.videoRoute(s.forget))
 	m.HandleFunc("GET /api/admin/status", s.status)
 	m.HandleFunc("GET /api/admin/folders", s.folders)
 	m.HandleFunc("POST /api/admin/libraries", s.addLibrary)

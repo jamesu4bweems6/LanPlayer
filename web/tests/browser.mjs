@@ -25,7 +25,7 @@ copyFileSync(file, join(media, '纪念日.mp4'))
 // For a bundled build, verify that the server can find both tools with no system PATH.
 const bundled = existsSync(join(dirname(exe), 'bin', 'ffmpeg.exe'))
 const env = bundled ? Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'path')) : process.env
-const service = spawn(exe, ['-port', '0', '-data', join(work, 'data'), '-no-open'], { windowsHide: true, env })
+const service = spawn(exe, ['-port', '0', '-data', join(work, 'data'), '-no-open', '-no-tray'], { windowsHide: true, env })
 let browser
 const errors = []
 const shot = async (page, name) => {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -77,23 +78,13 @@ func (l lan) access(r *http.Request) (host, allowed bool) {
 const cookieName = "lanplayer_device"
 
 func tokenHash(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
-func (s *server) paired(r *http.Request) bool {
-	c, err := r.Cookie(cookieName)
-	if err != nil || len(c.Value) != 43 {
-		return false
-	}
-	var id int64
-	err = s.db.QueryRow("SELECT id FROM devices WHERE token=? AND expires>?", tokenHash(c.Value), now()).Scan(&id)
-	return err == nil
-}
-
 func (s *server) guard(m *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 		h.Set("Cache-Control", "private, no-store")
 		host, ok := s.network.access(r)
 		if !ok {
@@ -114,9 +105,16 @@ func (s *server) guard(m *http.ServeMux) http.Handler {
 			fail(w, 403, "仅限主机本地管理")
 			return
 		}
-		if strings.HasPrefix(route, "/api/") && route != "/api/session" && route != "/api/pair" && !host && !s.paired(r) {
-			fail(w, 401, "请先在主机上获取配对码")
-			return
+		if strings.HasPrefix(route, "/api/") {
+			v := s.identify(r, host)
+			if route != "/api/session" && route != "/api/pair" && v.ID == 0 {
+				fail(w, 401, "请先在主机上获取配对码")
+				return
+			}
+			if v.Device != 0 {
+				s.live.seen(v.Device, r.RemoteAddr)
+			}
+			r = r.WithContext(context.WithValue(r.Context(), identityKey{}, v))
 		}
 		m.ServeHTTP(w, r)
 	})
@@ -127,14 +125,27 @@ type pairing struct {
 	code     string
 	expires  time.Time
 	attempts int
+	user     int64
 }
 
 func (s *server) session(w http.ResponseWriter, r *http.Request) {
 	host, _ := s.network.access(r)
-	reply(w, map[string]any{"host": host, "authorized": host || s.paired(r), "version": version})
+	reply(w, map[string]any{"host": host, "authorized": current(r).ID > 0, "user": current(r), "version": version})
 }
 
 func (s *server) newCode(w http.ResponseWriter, r *http.Request) {
+	var req struct{ User int64 }
+	if r.ContentLength != 0 && !body(w, r, &req) {
+		return
+	}
+	if req.User == 0 {
+		req.User = 1
+	}
+	var enabled bool
+	if err := s.db.QueryRow("SELECT enabled FROM users WHERE id=?", req.User).Scan(&enabled); err != nil || !enabled {
+		fail(w, 400, "用户已停用或不存在")
+		return
+	}
 	p := &s.pair
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -146,17 +157,18 @@ func (s *server) newCode(w http.ResponseWriter, r *http.Request) {
 	p.code = fmt.Sprintf("%06d", n)
 	p.expires = time.Now().Add(5 * time.Minute)
 	p.attempts = 0
+	p.user = req.User
 	reply(w, map[string]any{"code": p.code, "ttl": 300})
 }
 
-func (p *pairing) activeCode() (string, int) {
+func (p *pairing) activeCode() (string, int, int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	remaining := time.Until(p.expires)
 	if p.code == "" || p.attempts >= 8 || remaining <= 0 {
-		return "", 0
+		return "", 0, 0
 	}
-	return p.code, int(remaining/time.Second) + 1
+	return p.code, int(remaining/time.Second) + 1, p.user
 }
 
 func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
@@ -188,9 +200,13 @@ func (s *server) authorize(w http.ResponseWriter, r *http.Request) {
 	rand.Read(raw)
 	token := base64.RawURLEncoding.EncodeToString(raw)
 	exp := time.Now().Add(90 * 24 * time.Hour)
-	_, err := s.db.Exec("INSERT INTO devices(name,token,expires) VALUES(?,?,?)", strings.TrimSpace(req.Name), tokenHash(token), exp.UnixMilli())
+	res, err := s.db.Exec("INSERT INTO devices(name,token,expires,user) SELECT ?,?,?,id FROM users WHERE id=? AND enabled", strings.TrimSpace(req.Name), tokenHash(token), exp.UnixMilli(), p.user)
 	if err != nil {
 		dbError(w, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		fail(w, 400, "用户不可用，请重新配对")
 		return
 	}
 	p.code = ""
@@ -205,14 +221,21 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if v := current(r); v.Device > 0 {
+		s.live.interrupt(0, v.Device, 0)
+	}
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	w.WriteHeader(204)
 }
 
 type device struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Expires int64  `json:"expires"`
+	User     int64    `json:"user"`
+	Username string   `json:"username"`
+	Enabled  bool     `json:"enabled"`
+	Presence presence `json:"presence"`
+	ID       int64    `json:"id"`
+	Name     string   `json:"name"`
+	Expires  int64    `json:"expires"`
 }
 
 func (s *server) devices(w http.ResponseWriter, r *http.Request) {
@@ -229,7 +252,7 @@ func (s *server) devices(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	rows, err := s.db.Query("SELECT id,name,expires FROM devices ORDER BY id DESC")
+	rows, err := s.db.Query("SELECT d.id,d.name,d.expires,d.user,u.name,u.enabled FROM devices d JOIN users u ON d.user=u.id ORDER BY d.id DESC")
 	if err != nil {
 		dbError(w, err)
 		return
@@ -238,24 +261,28 @@ func (s *server) devices(w http.ResponseWriter, r *http.Request) {
 	list := []device{}
 	for rows.Next() {
 		var d device
-		if err = rows.Scan(&d.ID, &d.Name, &d.Expires); err != nil {
+		if err = rows.Scan(&d.ID, &d.Name, &d.Expires, &d.User, &d.Username, &d.Enabled); err != nil {
 			dbError(w, err)
 			return
 		}
+		d.Presence = s.live.snapshot(d.ID)
 		list = append(list, d)
 	}
 	if err = rows.Err(); err != nil {
 		dbError(w, err)
 		return
 	}
-	code, ttl := s.pair.activeCode()
-	reply(w, map[string]any{"links": links, "devices": list, "code": code, "ttl": ttl})
+	code, ttl, user := s.pair.activeCode()
+	reply(w, map[string]any{"links": links, "devices": list, "code": code, "ttl": ttl, "user": user})
 }
 
 func (s *server) revoke(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.db.Exec("DELETE FROM devices WHERE id=?", idOf(r)); err != nil {
 		dbError(w, err)
 		return
+	}
+	if idOf(r) > 0 {
+		s.live.interrupt(0, idOf(r), 0)
 	}
 	w.WriteHeader(204)
 }
