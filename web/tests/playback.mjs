@@ -3,6 +3,115 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
+async function menuReady(page) {
+  await page.locator('.menu-scrim:not(.player-sheet-enter-active):not(.player-sheet-leave-active) .player-menu').waitFor()
+}
+
+async function checkControls(page) {
+  const faults = await page.locator('.player').evaluate(root => {
+    const errors = []
+    if (root.scrollTop || root.scrollLeft) errors.push('player scrolled')
+    const video = root.querySelector('video').getBoundingClientRect()
+    if (Math.abs(video.top) > 1 || Math.abs(video.left) > 1) errors.push('video shifted')
+    for (const target of root.querySelectorAll('.controls button:not(:disabled), .timeline input')) {
+      const b = target.getBoundingClientRect()
+      if (b.width < 43.9 || b.height < 43.9 || b.left < -1 || b.right > innerWidth + 1 || b.top < -1 || b.bottom > innerHeight + 1) {
+        errors.push([target.getAttribute('aria-label'), b.toJSON()])
+      }
+    }
+    return errors
+  })
+  assert.deepEqual(faults, [])
+}
+
+async function testPlayerControls({ phone, btn, shot }) {
+  const video = phone.locator('video')
+  const at = await video.evaluate(v => v.currentTime)
+  const timeline = phone.getByRole('slider', { name: '播放进度' })
+  const rail = await timeline.boundingBox()
+  const y = rail.y + rail.height / 2
+  const noImage = route => route.fulfill({ status: 200, contentType: 'image/jpeg', body: '' })
+  await phone.route('**/preview?at=*', noImage)
+  await phone.mouse.move(rail.x + rail.width / 2, y)
+  await phone.locator('.preview-stamp').waitFor()
+  await phone.locator('.preview-frame').waitFor({ state: 'detached' })
+  assert.match(await phone.locator('.preview-stamp b').innerText(), /00:09/)
+  await phone.unroute('**/preview?at=*', noImage)
+  await phone.mouse.move(10, 100)
+  await phone.locator('.preview').waitFor({ state: 'detached' })
+  // An OS gesture can take over a touch at any point. The media must not seek.
+  const touch = await phone.context().newCDPSession(phone)
+  const finger = (type, x, y) => touch.send('Input.dispatchTouchEvent', {
+    type, touchPoints: x == null ? [] : [{ x, y }],
+  })
+  await finger('touchStart', rail.x + 8, y)
+  await finger('touchMove', rail.x + rail.width * .75, y)
+  await phone.locator('.timeline.dragging .preview-stamp').waitFor()
+  await finger('touchCancel')
+  await phone.locator('.preview').waitFor({ state: 'detached' })
+  assert.equal(await video.evaluate(v => v.currentTime), at)
+  await phone.mouse.move(rail.x + 1, y)
+  await phone.mouse.down()
+  for (const fraction of [.01, .99]) {
+    await phone.mouse.move(rail.x + rail.width * fraction, y)
+    await phone.waitForFunction(f => {
+      const img = document.querySelector('.preview img.ready:not(.pending)')
+      const expected = Math.floor(document.querySelector('video').duration * f / 2) * 2
+      return img?.naturalWidth && img.src.endsWith('at=' + expected)
+    }, fraction)
+    const tip = await phone.locator('.preview').boundingBox()
+    assert.ok(tip.x >= 0 && tip.x + tip.width <= phone.viewportSize().width)
+    assert.equal(await video.evaluate(v => v.currentTime), at)
+  }
+  await shot(phone, 'seek-edge')
+  await phone.mouse.move(rail.x + rail.width * .4, y)
+  await phone.mouse.up()
+  await phone.waitForFunction(() => {
+    const v = document.querySelector('video')
+    return !v.seeking && Math.abs(v.currentTime - v.duration * .4) < .1
+  })
+  await phone.mouse.move(10, 100)
+  await timeline.press('ArrowLeft')
+  await phone.waitForFunction(() => {
+    const v = document.querySelector('video')
+    return !v.seeking && Math.abs(v.currentTime - (v.duration * .4 - 5)) < .1
+  })
+  await btn(phone, '静音').tap()
+  assert.equal(await video.evaluate(v => v.muted), true)
+  await btn(phone, '取消静音').tap()
+  await btn(phone, '全屏').tap()
+  await phone.waitForFunction(() => document.fullscreenElement === document.querySelector('.player'))
+  await btn(phone, '铺满屏幕').tap()
+  assert.equal(await video.evaluate(v => getComputedStyle(v).objectFit), 'cover')
+  await shot(phone, 'fullscreen-fill')
+  await btn(phone, '显示完整画面').tap()
+  await btn(phone, '字幕').tap()
+  await menuReady(phone)
+  await btn(phone, '大').tap()
+  assert.equal(await btn(phone, '大').getAttribute('aria-pressed'), 'true')
+  await btn(phone, '关闭菜单').tap()
+  await phone.locator('.live-caption.caption-large').waitFor()
+  await btn(phone, '退出全屏').tap()
+  await phone.waitForFunction(() => !document.fullscreenElement)
+  assert.equal(await video.evaluate(v => getComputedStyle(v).objectFit), 'contain')
+  assert.equal(await video.evaluate(v => v.paused), true)
+  // Exercise the WebKit event handlers independently of the standard Fullscreen API.
+  await video.dispatchEvent('webkitbeginfullscreen')
+  assert.equal(await video.evaluate(v => v.querySelector('track').track.mode), 'showing')
+  await video.dispatchEvent('webkitendfullscreen')
+  assert.equal(await video.evaluate(v => v.querySelector('track').track.mode), 'hidden')
+  await btn(phone, '字幕').tap()
+  await menuReady(phone)
+  const heading = await phone.locator('.menu-heading').boundingBox()
+  await finger('touchStart', 130, heading.y + 20)
+  await finger('touchMove', 130, heading.y + 105)
+  await finger('touchEnd')
+  await phone.locator('.menu-scrim').waitFor({ state: 'detached' })
+  await touch.detach()
+  await checkControls(phone)
+  console.log('PASS preview fallback and edges, touch cancel, keyboard seek, mute, fullscreen fit, captions and sheet gestures')
+}
+
 export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, url }) {
   const dir = join(media, '连播')
   mkdirSync(dir)
@@ -52,7 +161,10 @@ export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, 
   await btn(phone, '字幕').tap()
   await btn(phone, '字幕延迟 0.5 秒').tap()
   await phone.waitForFunction(() => document.querySelector('track')?.track?.cues?.[0]?.startTime > .55)
+  await menuReady(phone)
   await shot(phone, 'subtitles')
+  await btn(phone, '重置字幕偏移').tap()
+  await phone.waitForFunction(() => document.querySelector('track')?.track?.cues?.[0]?.startTime < .2)
   await phone.locator('.menu-choice').filter({ hasText: '内嵌' }).tap()
   await phone.waitForFunction(() => document.querySelector('track')?.track?.cues?.length === 2)
   await choose('音轨', 'AC3')
@@ -64,6 +176,7 @@ export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, 
   await phone.waitForFunction(() => document.querySelector('video')?.currentTime > 1.1)
   await btn(phone, '暂停').tap()
   await btn(phone, '画质').tap()
+  await menuReady(phone)
   await shot(phone, 'quality')
   await phone.locator('.menu-choice').filter({ hasText: '360P' }).tap()
   await phone.waitForFunction(() => document.querySelector('video')?.videoHeight === 360)
@@ -78,6 +191,7 @@ export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, 
   await phone.waitForFunction(() => document.querySelector('.preview img')?.naturalWidth > 0)
   await shot(phone, 'preview')
   await phone.mouse.move(10, 125)
+  await testPlayerControls({ phone, btn, shot })
   await phone.touchscreen.tap(340, 310)
   await phone.touchscreen.tap(340, 310)
   await phone.waitForFunction(() => document.querySelector('video')?.currentTime > 10)
@@ -102,12 +216,30 @@ export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, 
   await btn(phone, '播放列表').tap()
   assert.equal(await phone.locator('.menu-choice').count(), 2)
   await phone.getByRole('button', { name: '随机', exact: true }).tap()
+  await menuReady(phone)
   await shot(phone, 'playlist')
   await btn(phone, '关闭菜单').tap()
+  await phone.locator('.menu-scrim').waitFor({ state: 'detached' })
   await phone.setViewportSize({ width: 844, height: 390 })
+  await checkControls(phone)
   await shot(phone, 'landscape')
+  await btn(phone, '字幕').tap()
+  await menuReady(phone)
+  await shot(phone, 'landscape-subtitles')
+  await btn(phone, '标准').tap()
+  await phone.keyboard.press('Escape')
+  await phone.locator('.menu-scrim').waitFor({ state: 'detached' })
   await phone.setViewportSize({ width: 320, height: 640 })
+  await checkControls(phone)
   await shot(phone, 'narrow')
+  await phone.emulateMedia({ reducedMotion: 'reduce' })
+  await btn(phone, '字幕').tap()
+  await menuReady(phone)
+  const transition = await phone.locator('.player-menu').evaluate(el => parseFloat(getComputedStyle(el).transitionDuration))
+  assert.ok(transition < .01)
+  await shot(phone, 'narrow-subtitles')
+  await btn(phone, '关闭菜单').tap()
+  await phone.emulateMedia({ reducedMotion: 'no-preference' })
   await phone.setViewportSize({ width: 390, height: 844 })
   console.log('PASS preview, double tap, drag, temporary 2x and playlist')
   await phone.locator('video').evaluate(v => { v.currentTime = v.duration - .8 })

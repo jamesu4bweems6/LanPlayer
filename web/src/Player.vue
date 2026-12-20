@@ -1,11 +1,13 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { ArrowLeft, Play, Pause, RotateCw, RotateCcw, Volume2, VolumeX, Maximize, Minimize, LoaderCircle, VideoOff, Captions, AudioLines, ListVideo, SkipForward, SkipBack, ChevronRight } from '@lucide/vue'
+import { ArrowLeft, Play, Pause, RotateCw, RotateCcw, Volume2, VolumeX, Maximize, Minimize, LoaderCircle, VideoOff, Captions, AudioLines, ListVideo, SkipForward, SkipBack, ChevronRight, Expand, Shrink } from '@lucide/vue'
 import { api, route, time, notify, back, cover } from './state'
 import { useStream } from './useStream'
 import { useGestures } from './useGestures'
 import { initialQueue, shuffled } from './queue'
 import PlayerMenu from './PlayerMenu.vue'
+import PlayerTimeline from './PlayerTimeline.vue'
+import { usePlayerFullscreen } from './usePlayerFullscreen'
 
 const { id, query } = route.value
 const item = ref()
@@ -15,16 +17,26 @@ const screen = ref()
 const player = ref()
 const visible = ref(true)
 const muted = ref(false)
-const fullscreen = ref(false)
 const duration = ref(0)
 const position = ref(0)
 const dragging = ref(null)
-const hoverTime = ref(null)
-const previewAt = ref(null)
+const hovering = ref(false)
+const timeline = ref()
+const inspecting = computed(() => hovering.value || dragging.value !== null)
 const menu = ref('')
 const speed = ref(1)
 const subtitle = ref(null)
 const offset = ref(0)
+const appliedOffset = ref(0)
+const subtitleSize = ref('normal')
+try {
+  const stored = localStorage.getItem('lanplayer.subtitleSize')
+  if (['small', 'large'].includes(stored)) subtitleSize.value = stored
+} catch { /* Storage can be unavailable in private mode. */ }
+function resizeSubtitle(size) {
+  subtitleSize.value = size
+  try { localStorage.setItem('lanplayer.subtitleSize', size) } catch { /* Use the in-memory preference. */ }
+}
 const track = ref()
 const captions = ref('')
 const pictureGap = ref(0)
@@ -36,13 +48,14 @@ const index = ref(0)
 const countdown = ref(0)
 const next = computed(() => order.value[index.value + 1])
 const current = computed(() => dragging.value ?? position.value)
-const preview = computed(() => dragging.value ?? hoverTime.value)
+const folder = computed(() => item.value?.folder?.split('/').filter(Boolean).pop())
+const qualityText = computed(() => quality.value === 'auto' ? '自动' : quality.value === 'original' ? '原画' : quality.value + 'P')
 const stream = useStream(player, item, info, caps, speed)
 const { quality, selectedAudio, actual, loaded, paused, buffering, error } = stream
-const show = computed(() => !menu.value && (visible.value || paused.value || preview.value !== null || !!error.value))
-const subUrl = computed(() => '/api/videos/' + item.value?.id + '/subtitles/' + subtitle.value + '?offset=' + offset.value)
+const show = computed(() => !menu.value && (visible.value || paused.value || inspecting.value || !!error.value))
+const subUrl = computed(() => '/api/videos/' + item.value?.id + '/subtitles/' + subtitle.value + '?offset=' + appliedOffset.value)
 
-let timer, interval, previewTimer, counter, ticket = 0
+let timer, interval, delayTimer, counter, ticket = 0
 let last = '', saveQueue = Promise.resolve(), normal = []
 function save() {
   const el = player.value
@@ -59,7 +72,13 @@ function save() {
 function wake() {
   visible.value = true
   clearTimeout(timer)
-  timer = setTimeout(() => { visible.value = false }, 3000)
+  timer = setTimeout(() => {
+    if (screen.value?.querySelector('.controls :focus-visible')) return
+    visible.value = false
+  }, 3000)
+}
+function pointerWake(e) {
+  if (e.pointerType === 'mouse' && !menu.value && e.buttons === 0) wake()
 }
 function tap() {
   if (paused.value) toggle()
@@ -113,54 +132,43 @@ function seek(at) {
     position.value = player.value.currentTime
   }
   dragging.value = null
-  hoverTime.value = null
   wake()
 }
-function hover(e) {
-  if (e.pointerType !== 'mouse' || dragging.value !== null) return
-  const rect = e.currentTarget.getBoundingClientRect()
-  hoverTime.value = duration.value * Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
-}
-watch(preview, value => {
-  if (value === null) {
-    clearTimeout(previewTimer)
-    previewAt.value = previewTimer = null
-    return
-  }
-  if (!caps.value.preview || previewTimer) return
-  previewTimer = setTimeout(() => {
-    previewTimer = null
-    if (preview.value !== null) previewAt.value = Math.floor(preview.value / 2) * 2
-  }, previewAt.value === null ? 75 : 240)
-})
 const { begin, move, end, reset, flash, hint } = useGestures({ player, speed, position, duration, dragging, seek, toggle, tap, wake, loaded })
-function onFull() { fullscreen.value = !!document.fullscreenElement }
-async function full() {
-  try {
-    if (document.fullscreenElement) await document.exitFullscreen()
-    else if (screen.value.requestFullscreen) {
-      await screen.value.requestFullscreen()
-      if (matchMedia('(pointer: coarse)').matches && player.value.videoWidth > player.value.videoHeight) {
-        try { await window.screen.orientation.lock('landscape') } catch { /* optional browser support */ }
-      }
-    } else if (player.value.webkitEnterFullscreen) player.value.webkitEnterFullscreen()
-    else throw new Error()
-  } catch { flash('浏览器未允许全屏，可尝试横屏观看') }
-  wake()
+const { fullscreen, fill, full, toggleFit } = usePlayerFullscreen({ screen, player, setNative, wake, flash })
+function clearGesture() {
+  timeline.value?.cancel()
+  reset()
+  hovering.value = false
 }
-
-function closeMenu() { menu.value = ''; wake() }
+watch(fullscreen, clearGesture)
+watch(fill, measureVideo)
+let opener
+function closeMenu() {
+  if (!menu.value) return
+  menu.value = ''
+  wake()
+  const focusTarget = opener
+  opener = null
+  nextTick(() => focusTarget?.focus({ preventScroll: true }))
+}
 function openMenu(name) {
+  if (!item.value || error.value && name !== 'quality') return
   stopNext()
-  hoverTime.value = null
-  hint.value = ''
+  clearGesture()
+  opener = document.activeElement?.matches(':focus-visible') ? document.activeElement : null
   menu.value = name
+}
+function adjustDelay(value) {
+  offset.value = value
+  clearTimeout(delayTimer)
+  delayTimer = setTimeout(() => { appliedOffset.value = value }, 170)
 }
 function measureVideo() {
   const el = player.value
   if (!el?.videoWidth) return
   const h = el.clientWidth * el.videoHeight / el.videoWidth
-  pictureGap.value = Math.max(0, (el.clientHeight - h) / 2)
+  pictureGap.value = fill.value ? 0 : Math.max(0, (el.clientHeight - h) / 2)
 }
 const observer = new ResizeObserver(measureVideo)
 function showCaptions() {
@@ -191,8 +199,12 @@ function select(value) {
     player.value.playbackRate = value
     flash('播放速度 ' + value + '×')
   } else if (tab === 'subs') {
-    subtitle.value = value
-    offset.value = 0
+    if (value !== subtitle.value) {
+      clearTimeout(delayTimer)
+      subtitle.value = value
+      offset.value = appliedOffset.value = 0
+      flash(value === null ? '字幕已关闭' : '字幕已开启')
+    }
   } else {
     const start = loaded.value ? player.value.currentTime : position.value
     const resume = !paused.value || !!error.value
@@ -236,12 +248,12 @@ function ended() {
 async function openVideo(videoId, initial = false) {
   const request = ++ticket
   stopNext()
-  reset()
+  clearGesture()
+  clearTimeout(delayTimer)
   menu.value = ''
   stream.detach()
   subtitle.value = null
-  hoverTime.value = null
-  offset.value = 0
+  offset.value = appliedOffset.value = 0
   position.value = 0
   duration.value = 0
   error.value = ''
@@ -285,16 +297,27 @@ function jump(to) {
   openVideo(target.id)
 }
 function keyboard(event) {
-  if (event.key === 'Escape' && menu.value) { closeMenu(); return }
-  if (menu.value || event.target.tagName === 'BUTTON' && event.code === 'Space') return
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  if (event.key === 'Escape' && menu.value) {
+    event.preventDefault()
+    closeMenu()
+    return
+  }
+  if (menu.value) return
+  if (event.key === 'Tab') wake()
+  if (event.target.tagName === 'BUTTON' && event.code === 'Space') return
   const events = {
     Space: toggle, ArrowLeft: () => seek(position.value - 10), ArrowRight: () => seek(position.value + 10),
-    KeyF: full, KeyC: () => openMenu('subs'), KeyN: () => jump(index.value + 1), Escape: () => { if (!fullscreen.value) leave() },
+    KeyF: full, KeyC: () => openMenu('subs'), KeyN: () => jump(index.value + 1),
+    Escape: () => { if (!fullscreen.value) leave() },
   }
-  if (events[event.code]) { event.preventDefault(); events[event.code]() }
+  if (events[event.code]) {
+    event.preventDefault()
+    if (!event.repeat || event.code.startsWith('Arrow')) events[event.code]()
+  }
 }
 async function leave() {
-  if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
+  if (fullscreen.value) { await full(); return }
   player.value?.pause()
   save()
   await Promise.race([saveQueue, new Promise(resolve => setTimeout(resolve, 450))])
@@ -305,7 +328,7 @@ onMounted(() => {
   window.addEventListener('keydown', keyboard)
   window.addEventListener('pagehide', save)
   document.addEventListener('visibilitychange', save)
-  document.addEventListener('fullscreenchange', onFull)
+  window.addEventListener('blur', clearGesture)
   interval = setInterval(() => { save(); report() }, 5000)
   openVideo(id, true)
 })
@@ -316,34 +339,48 @@ onBeforeUnmount(() => {
   stopNext()
   clearInterval(interval)
   clearTimeout(timer)
-  clearTimeout(previewTimer)
+  clearTimeout(delayTimer)
   window.removeEventListener('keydown', keyboard)
   window.removeEventListener('pagehide', save)
   document.removeEventListener('visibilitychange', save)
-  document.removeEventListener('fullscreenchange', onFull)
+  window.removeEventListener('blur', clearGesture)
   api('idle', 'POST').catch(() => {})
   stream.detach()
 })
 </script>
 
 <template>
-  <main ref="screen" class="player" :class="{ hidden: !show }" @pointermove="e => e.pointerType === 'mouse' && wake()">
+  <main ref="screen" class="player" :class="{ hidden: !show, fullscreen, fill, inspecting, paused }"
+    aria-label="视频播放器" @pointermove="pointerWake">
+    <div v-if="item?.cover" class="player-ambient" :style="{ backgroundImage: 'url(' + cover(item) + ')' }" aria-hidden="true" />
     <video ref="player" playsinline preload="auto" :poster="item?.cover ? cover(item) : undefined"
       @playing="playing" @timeupdate="onTime" @pause="onPause" @ended="ended" @resize="measureVideo"
-      @webkitbeginfullscreen="setNative(true)" @webkitendfullscreen="setNative(false)"
       @waiting="buffering = true" @canplay="buffering = false" @volumechange="muted = player.muted" @seeked="save"
       @pointerdown="begin" @pointermove="move" @pointerup="end" @pointercancel="reset" @contextmenu.prevent>
       <track v-if="item && subtitle !== null" ref="track" :key="subUrl" kind="subtitles" default
              :src="subUrl" label="LanPlayer" @load="activateTrack" @error="flash('字幕加载失败')">
     </video>
-    <div v-if="captions && !error && !menu && subtitle !== null" class="live-caption"
+    <div v-if="captions && !error && !menu && subtitle !== null" class="live-caption" :class="'caption-' + subtitleSize"
       :style="{ '--letterbox': pictureGap + 'px' }"><span>{{ captions }}</span></div>
-    <header class="player-top controls flex">
-      <button class="icon" aria-label="返回" @click="leave"><ArrowLeft /></button>
-      <h2 class="grow truncate">{{ item?.title }}</h2>
-      <span v-if="actual" class="badge">{{ actual }}</span>
+
+    <header class="player-top controls" :inert="!!menu">
+      <button class="player-round" aria-label="返回" :title="fullscreen ? '退出全屏' : '返回'" @click="leave"><ArrowLeft /></button>
+      <div class="player-title grow">
+        <small v-if="folder" class="truncate">{{ folder }}</small>
+        <h2 class="truncate">{{ item?.title }}</h2>
+      </div>
+      <span v-if="item && actual && !error" class="badge">{{ actual }}</span>
+      <button v-if="fullscreen && !error" class="player-round" :aria-label="fill ? '显示完整画面' : '铺满屏幕'"
+              :aria-pressed="fill" :title="fill ? '显示完整画面' : '铺满屏幕'" @click="toggleFit">
+        <Shrink v-if="fill" /><Expand v-else />
+      </button>
+      <button v-if="item && !error" class="player-round volume" :aria-label="muted ? '取消静音' : '静音'"
+              :title="muted ? '取消静音' : '静音'" @click="player.muted = !player.muted; wake()">
+        <VolumeX v-if="muted" /><Volume2 v-else />
+      </button>
     </header>
-    <section v-if="error" class="play-error">
+
+    <section v-if="error" class="play-error" :inert="!!menu">
       <VideoOff :size="38" /><h2>无法播放</h2><p>{{ error }}</p>
       <div class="flex">
         <button v-if="item" class="btn primary" @click="openMenu('quality')">切换画质</button>
@@ -359,47 +396,54 @@ onBeforeUnmount(() => {
         <button class="btn primary small" @click="jump(index + 1)">立即播放 <ChevronRight /></button>
       </div>
     </section>
-    <LoaderCircle v-else-if="!item || buffering" :size="42" class="spin" />
-    <div v-else class="play-center controls flex">
+    <LoaderCircle v-else-if="!item || buffering" :size="42" class="spin" aria-label="正在加载" />
+    <div v-else class="play-center controls" :inert="!!menu || dragging !== null">
       <button aria-label="后退 10 秒" @click="seek(position - 10)"><RotateCcw /><span>10</span></button>
       <button class="toggle" :aria-label="paused ? '播放' : '暂停'" @click="toggle">
-        <Play v-if="paused" fill="currentColor" /><Pause v-else fill="currentColor" />
+        <Play v-if="paused" key="play" fill="currentColor" /><Pause v-else key="pause" fill="currentColor" />
       </button>
       <button aria-label="前进 10 秒" @click="seek(position + 10)"><RotateCw /><span>10</span></button>
     </div>
-    <span v-if="hint" class="gesture-hint">{{ hint }}</span>
-    <footer v-if="item && !error" class="player-bottom controls" @pointerdown="wake">
-      <div class="timeline">
-        <div v-if="preview !== null" class="preview" :style="{ left: 'clamp(80px, ' + (preview / (duration || 1) * 100) + '%, 100% - 80px)' }">
-          <img v-if="previewAt !== null" :src="'/api/videos/' + item.id + '/preview?at=' + previewAt"
-               alt="" @load="$event.target.hidden = false" @error="$event.target.hidden = true">
-          <span>{{ time(preview) }}</span>
+    <Transition name="player-hint">
+      <span v-if="hint" class="gesture-hint" role="status">{{ hint }}</span>
+    </Transition>
+
+    <footer v-if="item && !error" class="player-bottom controls" :inert="!!menu" @pointerdown="wake">
+      <div class="transport" :class="{ queued: order.length > 1 }">
+        <span class="progress-time"><b>{{ time(current) }}</b><span class="time-divider">/</span>{{ time(duration) }}</span>
+        <div v-if="order.length > 1" class="skip-group">
+          <button :disabled="!index" aria-label="上一个" title="上一个" @click="jump(index - 1)"><SkipBack /></button>
+          <span>{{ index + 1 }} / {{ order.length }}</span>
+          <button :disabled="!next" aria-label="下一个" title="下一个" @click="jump(index + 1)"><SkipForward /></button>
         </div>
-        <input type="range" aria-label="播放进度" :value="current" :max="duration || 1" min="0" step="0.05"
-          :style="{ '--played': current / (duration || 1) * 100 + '%' }" :disabled="!loaded"
-          @input="dragging = Number($event.target.value)" @change="seek(Number($event.target.value))"
-          @pointermove="hover" @pointerleave="hoverTime = null" @pointercancel="dragging = null">
       </div>
-      <div class="flex control-row">
-        <span class="progress-time">{{ time(current) }} <span class="muted"> / {{ time(duration) }}</span></span>
-        <button class="icon volume" :aria-label="muted ? '取消静音' : '静音'" @click="player.muted = !player.muted">
-          <VolumeX v-if="muted" /><Volume2 v-else />
+      <PlayerTimeline ref="timeline" :key="item.id" :video="player" :video-id="item.id"
+        :position="position" :duration="duration" :enabled="loaded" :dragging="dragging" :thumbnails="caps.preview"
+        @drag="dragging = $event" @hover="hovering = $event" @seek="seek" @wake="wake" />
+      <div class="control-row" role="group" aria-label="播放选项">
+        <button aria-label="播放速度" aria-haspopup="dialog" title="播放速度" :class="{ active: speed !== 1 }" @click="openMenu('speed')">
+          <b>{{ speed }}×</b><span>倍速</span>
         </button>
-        <button v-if="order.length > 1" :disabled="!index" class="icon previous" aria-label="上一个" @click="jump(index - 1)"><SkipBack /></button>
-        <button v-if="order.length > 1" :disabled="!next" class="icon" aria-label="下一个" @click="jump(index + 1)"><SkipForward /></button>
-        <div class="grow"></div>
-        <button class="text-control" aria-label="播放速度" @click="openMenu('speed')">{{ speed === 1 ? '倍速' : speed + '×' }}</button>
-        <button class="text-control" aria-label="画质" @click="openMenu('quality')">{{ quality === 'auto' ? '自动' : quality === 'original' ? '原画' : quality + 'P' }}</button>
-        <button class="icon" aria-label="音轨" title="音轨" @click="openMenu('audio')"><AudioLines /></button>
-        <button class="icon" :class="{ accent: subtitle !== null }" aria-label="字幕" title="字幕" @click="openMenu('subs')"><Captions /></button>
-        <button class="icon" aria-label="播放列表" title="播放列表" @click="openMenu('list')"><ListVideo /></button>
-        <button class="icon" :aria-label="fullscreen ? '退出全屏' : '全屏'" @click="full">
-          <Minimize v-if="fullscreen" /><Maximize v-else />
+        <button aria-label="画质" aria-haspopup="dialog" title="画质" @click="openMenu('quality')">
+          <b>{{ qualityText }}</b><span>画质</span>
+        </button>
+        <button aria-label="音轨" aria-haspopup="dialog" title="音轨" @click="openMenu('audio')"><AudioLines /><span>音轨</span></button>
+        <button :class="{ active: subtitle !== null }" aria-label="字幕" aria-haspopup="dialog" title="字幕" @click="openMenu('subs')">
+          <Captions /><span>字幕</span>
+        </button>
+        <button aria-label="播放列表" aria-haspopup="dialog" title="播放列表" @click="openMenu('list')"><ListVideo /><span>列表</span></button>
+        <button class="expand-control" :aria-label="fullscreen ? '退出全屏' : '全屏'" :title="fullscreen ? '退出全屏' : '全屏'" @click="full">
+          <Minimize v-if="fullscreen" /><Maximize v-else /><span>{{ fullscreen ? '退出' : '全屏' }}</span>
         </button>
       </div>
     </footer>
-    <PlayerMenu v-if="menu" :tab="menu" :info="info" :caps="caps" :quality="quality" :speed="speed" :actual="actual"
-      :selected-audio="selectedAudio" :subtitle="subtitle" :offset="offset" :autoplay="autoplay" :random="random"
-      :list="order" :index="index" @select="select" @close="closeMenu" @shuffle="shuffle" @delay="offset = $event" @toggle-autoplay="toggleAutoplay" />
+
+    <Transition name="player-sheet">
+      <PlayerMenu v-if="menu" :key="menu" :tab="menu" :info="info" :caps="caps" :quality="quality" :speed="speed" :actual="actual"
+        :selected-audio="selectedAudio" :subtitle="subtitle" :offset="offset" :subtitle-size="subtitleSize"
+        :autoplay="autoplay" :random="random" :list="order" :index="index"
+        @select="select" @close="closeMenu" @shuffle="shuffle" @delay="adjustDelay"
+        @size="resizeSubtitle" @toggle-autoplay="toggleAutoplay" />
+    </Transition>
   </main>
 </template>
