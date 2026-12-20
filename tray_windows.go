@@ -85,7 +85,8 @@ func trayIcon() []byte {
 	var b bytes.Buffer
 	_ = png.Encode(&b, img)
 	header := []byte{0, 0, 1, 0, 1, 0, 64, 64, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 22, 0, 0, 0}
-	binary.LittleEndian.PutUint32(header[14:], uint32(b.Len()))
+	binary.LittleEndian.PutUint32(header[14:18], uint32(b.Len()))
+	binary.LittleEndian.PutUint32(header[18:22], 22)
 	return append(header, b.Bytes()...)
 }
 
