@@ -164,14 +164,21 @@ func segmentArgs(f sourceFile, from, to boundary, audio track, q, decoder, enc s
 	args = append(args, "-t", seconds(to.cut-start), "-map", "0:V:0", "-sn", "-dn")
 	if audio.ID >= 0 {
 		args = append(args, "-map", "0:"+strconv.Itoa(audio.ID))
-		if q == "copy" && audio.Codec == "aac" {
+		transcodeAudio := q != "copy" || audio.Codec != "aac"
+		if !transcodeAudio {
 			args = append(args, "-c:a", "copy")
 		} else {
+			// FFmpeg's native AAC encoder adds a 1024-sample priming frame. MPEG-TS
+			// has no edit list to describe it, so compensate before encoding. This
+			// keeps the audio PTS aligned with the video PTS in every independent
+			// segment while preserving any offset present in the source.
+			filters := []string{"asetpts=PTS+" + seconds(1024.0/48000.0) + "/TB"}
 			// Keep a short audio track from tripping empty_output_stream on later segments.
 			// The output -t above bounds the silence to this segment.
 			if decoder != "" {
-				args = append(args, "-af", "apad")
+				filters = append(filters, "apad")
 			}
+			args = append(args, "-af", strings.Join(filters, ","))
 			args = append(args, "-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "160k")
 		}
 	} else {

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,10 +106,14 @@ func TestPlayback(t *testing.T) {
 					t.Fatal(string(out))
 				}
 				v := data.Streams[0]
+				a, parseErr := strconv.ParseFloat(data.Streams[1].Start, 64)
 				at, _ := strconv.ParseFloat(v.Start, 64)
 				t.Logf("%s segment %d at %.3f, %s video packets", q, i, at, v.Count)
 				if at < float64(1+4*i)-0.12 || at > float64(1+4*i)+0.12 || v.Height > 360 {
 					t.Fatal(string(out))
+				}
+				if q != "copy" && (parseErr != nil || math.Abs(at-a) > 0.01) {
+					t.Fatalf("audio/video start mismatch in %s segment %d: %s", q, i, string(out))
 				}
 				if q == "copy" && i < 3 && v.Count != "100" {
 					t.Fatal("missing keyframe", string(out))
