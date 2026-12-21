@@ -89,7 +89,9 @@ onUnmounted(() => {
     <WifiOff :size="36" /><p>{{ app.offline }}</p>
     <button class="btn" @click="session"><RefreshCw /> 重试</button>
   </main>
-  <Auth v-else-if="!app.authorized || app.modal === 'auth'" />
+  <Transition v-else-if="!app.authorized || app.modal === 'auth'" name="dialog" mode="out-in">
+    <Auth />
+  </Transition>
   <Player v-else-if="route.page === 'play'" :key="route.raw" />
   <template v-else>
     <header class="topbar" :class="{ scrolled }">
@@ -115,13 +117,15 @@ onUnmounted(() => {
         <RefreshCw class="spin" :size="15" /> 正在扫描 {{ app.scan.library }}
         <span v-if="app.scan.total"> · {{ app.scan.done }} / {{ app.scan.total }}</span>
       </a>
-      <div :key="route.raw + ':' + app.user.id" class="route-view">
-        <Home v-if="route.page === 'home'" />
-        <AdminDashboard v-else-if="route.page === 'admin' && app.user.admin" />
-        <SettingsPage v-else-if="route.page === 'settings' || route.page === 'admin'" />
-        <Details v-else-if="route.page === 'item'" />
-        <Browse v-else />
-      </div>
+      <Transition name="route" mode="out-in">
+        <div :key="route.raw + ':' + app.user.id" class="route-view">
+          <Home v-if="route.page === 'home'" />
+          <AdminDashboard v-else-if="route.page === 'admin' && app.user.admin" />
+          <SettingsPage v-else-if="route.page === 'settings' || route.page === 'admin'" />
+          <Details v-else-if="route.page === 'item'" />
+          <Browse v-else />
+        </div>
+      </Transition>
     </main>
     <nav class="bottom mobile">
       <a v-for="[to, icon, title] of nav" :key="to" :href="'#' + to"
@@ -129,15 +133,19 @@ onUnmounted(() => {
         <component :is="icon" />{{ title }}
       </a>
     </nav>
-    <NewLibrary v-if="app.modal === 'library' && app.user.admin" @close="app.modal = ''" />
-    <Sheet v-if="app.confirm" :title="app.confirm.title" @close="app.confirm = null; confirmError = ''">
-      <p class="muted">{{ app.confirm.description }}</p>
-      <p v-if="confirmError" class="error">{{ confirmError }}</p>
-      <footer class="actions">
-        <button class="btn" @click="app.confirm = null; confirmError = ''">取消</button>
-        <button class="btn danger" :disabled="app.confirm.busy" @click="confirm">{{ app.confirm.button }}</button>
-      </footer>
-    </Sheet>
+    <Transition name="dialog">
+      <NewLibrary v-if="app.modal === 'library' && app.user.admin" @close="app.modal = ''" />
+    </Transition>
+    <Transition name="dialog">
+      <Sheet v-if="app.confirm" :title="app.confirm.title" @close="app.confirm = null; confirmError = ''">
+        <p class="muted">{{ app.confirm.description }}</p>
+        <p v-if="confirmError" class="error">{{ confirmError }}</p>
+        <footer class="actions">
+          <button class="btn" @click="app.confirm = null; confirmError = ''">取消</button>
+          <button class="btn danger" :disabled="app.confirm.busy" @click="confirm">{{ app.confirm.button }}</button>
+        </footer>
+      </Sheet>
+    </Transition>
   </template>
   <Transition name="fade"><div v-if="app.message" role="status" class="toast">{{ app.message }}</div></Transition>
 </template>

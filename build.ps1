@@ -78,7 +78,7 @@ try {
     if ($Zip) {
         # Package only this build's files. Existing user data must never enter a release.
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $archivePath = Join-Path $dist 'LanPlayer-v1.1.0-windows-x64.zip'
+        $archivePath = Join-Path $dist 'LanPlayer-v1.1.1-windows-x64.zip'
         $stream = [IO.File]::Create($archivePath)
         try {
             $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)

@@ -1,11 +1,12 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { X } from '@lucide/vue'
 
 defineProps({ title: String })
 const emit = defineEmits(['close'])
 const dialog = ref()
 onMounted(() => dialog.value.showModal())
+onUnmounted(() => { if (dialog.value?.open) dialog.value.close() })
 </script>
 
 <template>
