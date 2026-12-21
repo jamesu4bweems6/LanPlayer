@@ -33,10 +33,11 @@ type attempt struct {
 	count   int
 }
 type liveState struct {
-	mu       sync.Mutex
-	devices  map[int64]*presence
-	streams  map[*connection]bool
-	attempts map[[2]int64]attempt
+	mu           sync.Mutex
+	devices      map[int64]*presence
+	streams      map[*connection]bool
+	attempts     map[[2]int64]attempt
+	authAttempts map[string]attempt
 }
 
 func (l *liveState) device(id int64) *presence {
@@ -87,6 +88,38 @@ func (l *liveState) interrupt(user, device, library int64) {
 		}
 	}
 }
+func (l *liveState) interruptGuests() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for c := range l.streams {
+		if c.user == 0 {
+			c.cancel()
+		}
+	}
+	delete(l.devices, 0)
+}
+
+// Bound password derivations per peer, including account registrations.
+func (l *liveState) allowAuth(ip string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.authAttempts == nil {
+		l.authAttempts = make(map[string]attempt)
+	}
+	for addr, a := range l.authAttempts {
+		if time.Since(a.started) >= time.Minute {
+			delete(l.authAttempts, addr)
+		}
+	}
+	a := l.authAttempts[ip]
+	if a.count == 0 {
+		a.started = time.Now()
+	}
+	a.count++
+	l.authAttempts[ip] = a
+	return a.count <= 15
+}
+
 func (l *liveState) pinAttempt(device, lib int64, clear bool) bool {
 	key := [2]int64{device, lib}
 	l.mu.Lock()

@@ -61,7 +61,7 @@ body::before {
 .topbar nav a.active::after { transform: scaleX(1); }
 .topbar nav a.active { box-shadow: inset 0 0 0 1px rgba(255,255,255,.045); }
 
-.btn, .icon, .phone-link, .lib-tile, .add-tile, .video-card .frame {
+.btn, .icon, .login-link, .lib-tile, .add-tile, .video-card .frame {
   will-change: transform;
 }
 .btn {
@@ -197,8 +197,8 @@ body::before {
 
 .panel { box-shadow: 0 12px 35px rgba(0,0,0,.08), inset 0 0 0 1px rgba(255,255,255,.018); transition: border-color .25s, box-shadow .25s, transform .3s var(--ease-out); }
 .panel:hover { border-color: rgba(255,255,255,.11); }
-.admin-list-row, .activity-row, .device-row, .library-row { transition: background-color .2s, padding-left .25s var(--ease-out); border-radius: 8px; }
-.admin-list-row:hover, .activity-row:hover, .device-row:hover, .library-row:hover { background: rgba(255,255,255,.025); padding-left: 8px; }
+.admin-list-row, .activity-row, .library-row { transition: background-color .2s, padding-left .25s var(--ease-out); border-radius: 8px; }
+.admin-list-row:hover, .activity-row:hover, .library-row:hover { background: rgba(255,255,255,.025); padding-left: 8px; }
 
 @media (max-width: 760px) {
   .main { padding-top: 18px; }

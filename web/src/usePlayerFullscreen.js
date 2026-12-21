@@ -5,40 +5,79 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) {
   const fullscreen = ref(false)
   const fill = ref(false)
+  const orientation = window.screen.orientation
+  const canLock = ref(typeof orientation?.lock === 'function' && typeof orientation.unlock === 'function')
+  const locked = ref(false)
+  const locking = ref(false)
+  let automatic = true
+  let target = ''
+  let requestId = 0
   let native = false
-  let locking = false
-  let locked = false
   let disposed = false
   let pending = false
   const element = () => document.fullscreenElement || document.webkitFullscreenElement
 
-  function unlock() {
-    if (!locked) return
-    locked = false
-    try { window.screen.orientation.unlock() } catch { /* already unlocked by the browser */ }
+  function release() {
+    try { orientation.unlock() } catch { /* The browser may already have released the lock. */ }
   }
-  async function orient() {
-    const video = player.value
-    const landscape = video && video.videoWidth > video.videoHeight
-    if (!fullscreen.value || native || !landscape || disposed) {
-      unlock()
-      return
-    }
-    if (locked || locking || !matchMedia('(pointer: coarse)').matches || !window.screen.orientation?.lock) return
-    locking = true
+  function unlock() {
+    requestId++
+    target = ''
+    if (locked.value || locking.value) release()
+    locked.value = locking.value = false
+  }
+  function currentDirection() {
+    return matchMedia('(orientation: landscape)').matches ? 'landscape' : 'portrait'
+  }
+  async function lock(direction) {
+    if (disposed || native || !fullscreen.value || !canLock.value || target === direction) return
+    const id = ++requestId
+    target = direction
+    locking.value = true
     try {
-      await window.screen.orientation.lock('landscape')
-      locked = true
-      if (disposed || !fullscreen.value || native || video.videoWidth <= video.videoHeight) unlock()
-    } catch { /* Keep the current orientation when locking is unavailable. */ }
-    finally { locking = false }
+      await orientation.lock(direction)
+      // Fullscreen may have ended, or the next video may need the opposite direction.
+      if (id !== requestId) {
+        if (!target) release()
+        return
+      }
+      locked.value = true
+      if (!automatic) flash(direction === 'landscape' ? '已锁定横屏' : '已锁定竖屏')
+    } catch (error) {
+      if (id !== requestId) return
+      if (locked.value) release()
+      locked.value = false
+      target = ''
+      if (!automatic) flash('浏览器无法锁定屏幕方向')
+      if (error?.name === 'NotSupportedError') canLock.value = false
+      automatic = false
+    } finally {
+      if (id === requestId) locking.value = false
+    }
+  }
+  function orient() {
+    const video = player.value
+    if (!automatic || !video?.videoWidth || !video.videoHeight) return
+    const { videoWidth: w, videoHeight: h } = video
+    lock(w === h ? currentDirection() : w > h ? 'landscape' : 'portrait')
+  }
+  function toggleOrientation() {
+    automatic = false
+    if (locked.value) {
+      unlock()
+      flash('已解除方向锁定')
+    } else lock(currentDirection())
+    wake()
   }
 
   function changed() {
     if (disposed) return
     fullscreen.value = native || element() === screen.value
     if (!fullscreen.value) fill.value = false
-    orient()
+    if (!fullscreen.value || native) {
+      automatic = true
+      unlock()
+    } else orient()
     wake()
   }
   function nativeChanged(active) {
@@ -104,6 +143,9 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
     player.value.addEventListener('webkitbeginfullscreen', beginNative)
     player.value.addEventListener('webkitendfullscreen', endNative)
     player.value.addEventListener('loadedmetadata', orient)
+    player.value.addEventListener('resize', orient)
+    window.addEventListener('pagehide', unlock)
+    window.addEventListener('pageshow', changed)
   })
   onBeforeUnmount(() => {
     disposed = true
@@ -112,8 +154,11 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
     player.value.removeEventListener('webkitbeginfullscreen', beginNative)
     player.value.removeEventListener('webkitendfullscreen', endNative)
     player.value.removeEventListener('loadedmetadata', orient)
+    player.value.removeEventListener('resize', orient)
+    window.removeEventListener('pagehide', unlock)
+    window.removeEventListener('pageshow', changed)
     unlock()
     if (fullscreen.value) exit().catch(() => {})
   })
-  return { fullscreen, fill, full, toggleFit }
+  return { fullscreen, fill, full, toggleFit, canLock, locked, locking, toggleOrientation }
 }

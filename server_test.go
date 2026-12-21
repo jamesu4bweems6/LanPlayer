@@ -81,6 +81,25 @@ func clients(t *testing.T, s *server) (client, client) {
 	return client{t, h, "127.0.0.1:8098", "127.0.0.1:52100", nil}, client{t, h, "192.168.3.10:8098", "192.168.3.41:50002", nil}
 }
 
+const testPassword = "film-pass-123"
+
+func (c client) signIn(action, name, password string) client {
+	c.t.Helper()
+	res := c.call(204, "POST", "/api/"+action, credentials{Username: name, Password: password})
+	cookies := res.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != sessionCookie || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+		c.t.Fatal("expected one protected login cookie")
+	}
+	c.cookie = cookies[0]
+	return c
+}
+
+func registeredClients(t *testing.T, s *server) (client, client) {
+	t.Helper()
+	host, phone := clients(t, s)
+	return host.signIn("register", "owner", testPassword), phone
+}
+
 func TestAccessControl(t *testing.T) {
 	s := openTestServer(t, t.TempDir())
 	defer s.close()
@@ -88,8 +107,8 @@ func TestAccessControl(t *testing.T) {
 	phone.call(200, "GET", "/", nil)
 	phone.call(401, "GET", "/api/videos/2/stream", nil)
 	phone.call(401, "GET", "/api/videos/2/cover", nil)
-	phone.call(403, "GET", "/api/admin/status", nil, "X-Forwarded-For", "127.0.0.1")
-	phone.call(403, "GET", "/api/%61dmin/folders", nil)
+	phone.call(401, "GET", "/api/admin/status", nil, "X-Forwarded-For", "127.0.0.1")
+	phone.call(401, "GET", "/api/%61dmin/folders", nil)
 	host.call(403, "POST", "/api/admin/scan", nil, "Origin", "http://unrelated.test")
 	host.call(403, "POST", "/api/admin/scan", nil, "X-LanPlayer", "")
 	bad := phone
@@ -98,19 +117,28 @@ func TestAccessControl(t *testing.T) {
 	bad = phone
 	bad.addr = "192.168.4.1:1234"
 	bad.call(403, "GET", "/api/session", nil)
-	code := decode[struct{ Code string }](t, host.call(200, "POST", "/api/admin/code", nil))
-	req := map[string]string{"name": "手机", "code": code.Code}
-	res := phone.call(204, "POST", "/api/pair", req)
-	phone.cookie = res.Result().Cookies()[0]
-	phone.call(400, "POST", "/api/pair", req)
-	phone.call(200, "GET", "/api/home", nil)
-	phone.call(403, "GET", "/api/admin/devices", nil)
-	dev := decode[struct{ Devices []device }](t, host.call(200, "GET", "/api/admin/devices", nil))
-	if len(dev.Devices) != 1 || dev.Devices[0].Name != "手机" {
-		t.Fatal(dev)
+	host.call(401, "GET", "/api/admin/users", nil)
+	host.call(401, "GET", "/api/home", nil)
+	phone.call(404, "POST", "/api/pair", nil)
+	host.call(404, "POST", "/api/admin/code", nil)
+	phone = phone.signIn("register", "owner", testPassword)
+	phone.call(200, "GET", "/api/admin/status", nil)
+	host = host.signIn("register", "member", testPassword)
+	host.call(200, "GET", "/api/home", nil)
+	host.call(403, "GET", "/api/admin/sessions", nil)
+	host.call(403, "GET", "/api/%61dmin/folders", nil)
+	host.call(403, "PUT", "/api/admin/config", map[string]bool{"loginRequired": false})
+	sessions := decode[[]device](t, phone.call(200, "GET", "/api/admin/sessions", nil))
+	if len(sessions) != 2 || sessions[0].Username != "member" {
+		t.Fatal(sessions)
 	}
-	host.call(204, "DELETE", "/api/admin/devices/1", nil)
-	phone.call(401, "GET", "/api/home", nil)
+	phone.call(204, "DELETE", "/api/admin/sessions/"+strconv.FormatInt(sessions[0].ID, 10), nil)
+	host.call(401, "GET", "/api/home", nil)
+	host = host.signIn("login", "OWNER", testPassword)
+	host.call(200, "GET", "/api/admin/status", nil)
+	host.call(204, "POST", "/api/logout", nil)
+	host.call(401, "GET", "/api/home", nil)
+	phone.call(200, "GET", "/api/admin/status", nil)
 }
 
 func TestLibraryStreamAndResume(t *testing.T) {
@@ -128,7 +156,7 @@ func TestLibraryStreamAndResume(t *testing.T) {
 	}
 	s := openTestServer(t, data)
 	defer func() { s.close() }()
-	host, _ := clients(t, s)
+	host, _ := registeredClients(t, s)
 	lib := library{Name: "家庭录像", Kind: "video", Root: root}
 	host.call(200, "POST", "/api/admin/libraries", lib)
 	host.call(409, "POST", "/api/admin/libraries", lib)
@@ -165,7 +193,7 @@ func TestLibraryStreamAndResume(t *testing.T) {
 	s.close()
 	s = openTestServer(t, data)
 	waitScan(t, s)
-	host, _ = clients(t, s)
+	host.handler = s.handler()
 	home := decode[struct{ Continue []video }](t, host.call(200, "GET", "/api/home", nil))
 	if len(home.Continue) != 1 || home.Continue[0].Position != 35 {
 		t.Fatal(home)
@@ -190,7 +218,7 @@ func TestAutomaticScan(t *testing.T) {
 	root := t.TempDir()
 	s := openTestServer(t, t.TempDir())
 	defer s.close()
-	host, _ := clients(t, s)
+	host, _ := registeredClients(t, s)
 	host.call(200, "POST", "/api/admin/libraries", library{Name: "自动扫描", Kind: "movie", Root: root})
 	waitScan(t, s)
 	if s.scan.watcher == nil {
@@ -239,7 +267,7 @@ func TestMediaTools(t *testing.T) {
 	}
 	s := openTestServer(t, t.TempDir())
 	defer s.close()
-	host, _ := clients(t, s)
+	host, _ := registeredClients(t, s)
 	host.call(200, "POST", "/api/admin/libraries", library{Name: "封面测试", Kind: "tv", Root: root})
 	waitScan(t, s)
 	videos, err := s.selectVideos("WHERE v.id=1")

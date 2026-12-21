@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { ArrowLeft, Play, Pause, RotateCw, RotateCcw, Volume2, VolumeX, Maximize, Minimize, LoaderCircle, VideoOff, Captions, AudioLines, ListVideo, SkipForward, SkipBack, ChevronRight, Expand, Shrink } from '@lucide/vue'
-import { api, route, time, notify, back, cover } from './state'
+import { ArrowLeft, Play, Pause, RotateCw, RotateCcw, Volume2, VolumeX, Maximize, Minimize, LoaderCircle, VideoOff, Captions, AudioLines, ListVideo, SkipForward, SkipBack, ChevronRight, Expand, Shrink, Lock, LockOpen } from '@lucide/vue'
+import { api, app, route, time, notify, back, cover } from './state'
 import { useStream } from './useStream'
 import { useGestures } from './useGestures'
 import { initialQueue, shuffled } from './queue'
@@ -58,6 +58,7 @@ const subUrl = computed(() => '/api/videos/' + item.value?.id + '/subtitles/' + 
 let timer, interval, delayTimer, counter, ticket = 0
 let last = '', saveQueue = Promise.resolve(), normal = []
 function save() {
+  if (!app.authenticated) return
   const el = player.value
   if ((!stream.hasPlayed() && !last) || !item.value || !el || !loaded.value || el.error || !duration.value) return
   const state = { position: Math.min(el.currentTime, duration.value), duration: duration.value, ended: el.ended }
@@ -135,7 +136,9 @@ function seek(at) {
   wake()
 }
 const { begin, move, end, reset, flash, hint } = useGestures({ player, speed, position, duration, dragging, seek, toggle, tap, wake, loaded })
-const { fullscreen, fill, full, toggleFit } = usePlayerFullscreen({ screen, player, setNative, wake, flash })
+const { fullscreen, fill, full, toggleFit, canLock, locked, locking, toggleOrientation } =
+  usePlayerFullscreen({ screen, player, setNative, wake, flash })
+const lockLabel = computed(() => locked.value ? '解锁屏幕方向' : '锁定屏幕方向')
 function clearGesture() {
   timeline.value?.cancel()
   reset()
@@ -370,6 +373,10 @@ onBeforeUnmount(() => {
         <h2 class="truncate">{{ item?.title }}</h2>
       </div>
       <span v-if="item && actual && !error" class="badge">{{ actual }}</span>
+      <button v-if="fullscreen && canLock && !error" class="player-round" :aria-label="lockLabel" :title="lockLabel"
+              :aria-pressed="locked" :disabled="locking" @click="toggleOrientation">
+        <Lock v-if="locked" /><LockOpen v-else />
+      </button>
       <button v-if="fullscreen && !error" class="player-round" :aria-label="fill ? '显示完整画面' : '铺满屏幕'"
               :aria-pressed="fill" :title="fill ? '显示完整画面' : '铺满屏幕'" @click="toggleFit">
         <Shrink v-if="fill" /><Expand v-else />

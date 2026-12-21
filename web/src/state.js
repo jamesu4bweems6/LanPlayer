@@ -1,11 +1,12 @@
 import { reactive, shallowRef } from 'vue'
 
 export const app = reactive({
-  authorized: false, host: false, version: '', ready: false, offline: '', user: {},
+  authorized: false, authenticated: false, loginRequired: true, registered: false, localSetup: false,
+  host: false, version: '', ready: false, offline: '', user: {},
   libraries: [], scan: {}, historyRevision: 0, refresh: 0, modal: '', message: '', confirm: null,
 })
 
-let timer
+let timer, revision = 0
 export function notify(message) {
   app.message = message
   clearTimeout(timer)
@@ -13,6 +14,7 @@ export function notify(message) {
 }
 
 export async function api(path, method = 'GET', data) {
+  const started = revision
   const opts = { method, headers: { 'X-LanPlayer': '1' } }
   if (data instanceof Blob) {
     opts.body = data
@@ -27,8 +29,13 @@ export async function api(path, method = 'GET', data) {
   } catch {
     throw new Error('无法连接主机，请检查网络和 LanPlayer 服务')
   }
-  if (response.status === 401) {
+  if (response.status === 401 && path !== 'login' && started === revision) {
+    revision++
     app.authorized = false
+    app.authenticated = false
+    app.user = {}
+    app.scan = {}
+    app.loginRequired = true
     app.modal = ''
     app.confirm = null
     app.libraries = []
@@ -40,18 +47,36 @@ export async function api(path, method = 'GET', data) {
 }
 
 export async function session() {
+  const started = ++revision
   app.offline = ''
   try {
-    Object.assign(app, await api('session'))
+    const data = await api('session')
+    if (started !== revision) return
+    Object.assign(app, data)
     if (app.authorized) await sync(true)
-  } catch (e) { app.offline = e.message }
+    else {
+      app.libraries = []
+      app.scan = {}
+      app.modal = ''
+      app.confirm = null
+    }
+  } catch (e) { if (started === revision) app.offline = e.message }
   finally { app.ready = true }
 }
 
 export async function sync(force = false) {
   if (!app.authorized) return
+  const started = revision
   const data = await api('libraries')
-  const changed = force || app.scan.running || data.scan.running || app.scan.revision !== data.scan.revision
+  if (!app.authorized || started !== revision) return
+  app.loginRequired = data.loginRequired
+  const switched = app.user.id !== data.user.id
+  if (switched) {
+    app.modal = ''
+    app.confirm = null
+  }
+  app.authenticated = !!data.user.id
+  const changed = force || switched || app.scan.running || data.scan.running || app.scan.revision !== data.scan.revision
     || JSON.stringify(app.libraries) !== JSON.stringify(data.libraries)
     || app.historyRevision !== data.historyRevision
   app.libraries = data.libraries
@@ -109,3 +134,5 @@ export function ago(n) {
 }
 export const cover = v => '/api/videos/' + v.id + '/cover?v=' + v.cover
 export const kindNames = { video: '个人视频', movie: '电影', tv: '电视剧' }
+export const encoderName = { libx264: 'CPU · x264', h264_nvenc: 'NVIDIA · NVENC', h264_qsv: 'Intel · Quick Sync', h264_amf: 'AMD · AMF' }
+export const hevcDecoderName = { hevc: 'CPU · 软件解码', hevc_cuvid: 'NVIDIA · NVDEC', hevc_qsv: 'Intel · Quick Sync', hevc_amf: 'AMD · AMF' }

@@ -9,15 +9,28 @@ export const qualityOptions = [
   ['360', '360P', '约 850 Kbps'],
 ]
 
+export function canTranscode(info, caps) {
+  return info.duration > 0 && (caps.probing || !!(caps.encoder && (info.video !== 'hevc' || caps.hevcDecoder)))
+}
+
 function canDirect(el, item, info) {
   const ext = item.file.split('.').pop().toLowerCase()
   if (!info.video) return true
-  if (ext === 'webm') return !!el.canPlayType('video/webm')
+  if (ext === 'webm') return info.video !== 'hevc' && !!el.canPlayType('video/webm')
   if (!['mp4', 'm4v', 'mov'].includes(ext)) return false
-  const codec = { h264: 'avc1.42E01E', hevc: 'hvc1.1.6.L93.B0', av1: 'av01.0.05M.08', vp9: 'vp09.00.10.08' }[info.video]
   const audio = info.audio.find(t => t.default) || info.audio[0]
   if (audio && !['aac', 'mp3', 'alac'].includes(audio.codec)) return false
-  return codec && !!el.canPlayType('video/mp4; codecs="' + codec + '"')
+  const supports = codec => !!el.canPlayType('video/mp4; codecs="' + codec + '"')
+  if (info.video === 'hevc') {
+    if (info.videoProfile && !['Main', 'Main 10'].includes(info.videoProfile)) return false
+    const profile = info.videoProfile === 'Main 10' ? '2.4' : '1.6'
+    const level = info.videoLevel > 0 ? info.videoLevel : 93
+    const tags = ['hvc1', 'hev1']
+    return (tags.includes(info.videoTag) ? [info.videoTag] : tags)
+      .some(tag => supports(`${tag}.${profile}.L${level}.B0`))
+  }
+  const codec = { h264: 'avc1.42E01E', av1: 'av01.0.05M.08', vp9: 'vp09.00.10.08' }[info.video]
+  return codec && supports(codec)
 }
 
 export function useStream(player, item, info, capabilities, speed) {
@@ -37,7 +50,7 @@ export function useStream(player, item, info, capabilities, speed) {
     started = false
     const el = player.value
     if (!el) return
-    el.onerror = el.onloadedmetadata = null
+    el.onerror = el.onloadedmetadata = el.onloadeddata = null
     hls?.destroy()
     hls = null
     el.pause()
@@ -56,6 +69,16 @@ export function useStream(player, item, info, capabilities, speed) {
     }
     detach()
     paused.value = true
+    if (info.value.video === 'hevc') {
+      if (!canTranscode(info.value, capabilities.value)) {
+        error.value = '此设备无法直放 HEVC（H.265），主机解码也不可用。请检查转码权限、视频时长和主机上的 FFmpeg。'
+      } else if (quality.value === 'original') {
+        error.value = '此设备无法直放 HEVC（H.265），请选择「自动」使用主机解码。'
+      } else {
+        error.value = '主机解码 HEVC（H.265）失败。请尝试降低画质，或在管理后台选择 CPU 软件解码。'
+      }
+      return
+    }
     error.value = quality.value === 'original'
       ? '浏览器无法直接解码这个文件，请选择自动或较低画质。'
       : '没有可用的视频流。请检查文件和主机上的 FFmpeg，或尝试其他画质。'
@@ -93,7 +116,9 @@ export function useStream(player, item, info, capabilities, speed) {
     const el = player.value
     if (!el) return
     const direct = mode === 'direct'
+    const hevc = info.value.video === 'hevc'
     actual.value = direct ? '原画' : mode === 'copy' ? '原画 · 转封装' : mode + 'P'
+    if (hevc) actual.value = (direct ? 'HEVC · ' : '主机解码 · ') + actual.value
     const root = '/api/videos/' + item.value.id
     const url = direct ? root + '/stream' : root + '/hls/index.m3u8?quality=' + mode + '&audio=' + selectedAudio.value
     buffering.value = true
@@ -102,9 +127,17 @@ export function useStream(player, item, info, capabilities, speed) {
     const fail = () => { if (current === generation) fallback() }
     watchdog = setTimeout(fail, direct ? 15000 : 45000)
     el.onerror = fail
+    // Some devices accept an HEVC MP4 but load only its audio track.
+    if (direct && hevc) {
+      el.onloadeddata = () => {
+        if (current !== generation) return
+        if (!el.videoWidth || !el.videoHeight) fail()
+        else clearTimeout(watchdog)
+      }
+    }
     el.onloadedmetadata = () => {
       if (current !== generation || loaded.value) return
-      clearTimeout(watchdog)
+      if (!direct || !hevc) clearTimeout(watchdog)
       const d = Number.isFinite(el.duration) ? el.duration : info.value.duration
       if (desired.at > 0 && desired.at < d) el.currentTime = desired.at
       el.playbackRate = speed.value
@@ -142,15 +175,16 @@ export function useStream(player, item, info, capabilities, speed) {
     const cap = capabilities.value
     const primary = m.audio.find(t => t.default) || m.audio[0]
     const otherTrack = selectedAudio.value !== (primary?.id ?? -1)
-    const canConvert = !!(cap.encoder || cap.probing)
+    const canConvert = canTranscode(m, cap)
     const compatible = item.value.height > 720 ? '1080' : '720'
     const modes = []
+    if (!canConvert && !['auto', 'original'].includes(quality.value)) quality.value = 'auto'
     if (quality.value === 'original' && !otherTrack) modes.push('direct')
     else if (!['auto', 'original'].includes(quality.value)) modes.push(quality.value)
     else {
       if (!otherTrack && canDirect(player.value, item.value, m)) modes.push('direct')
       if (cap.remux && m.video === 'h264' && m.duration > 0) modes.push('copy')
-      if (canConvert && m.duration > 0) modes.push(compatible)
+      if (canConvert) modes.push(compatible)
       if (!modes.length && !otherTrack) modes.push('direct')
     }
     desired = { at: Math.max(0, at || 0), play: resume }

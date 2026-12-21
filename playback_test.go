@@ -27,7 +27,7 @@ func TestPlayback(t *testing.T) {
 	if s.tools.mask() != 3 {
 		t.Skip("media tools unavailable")
 	}
-	host, guest := clients(t, s)
+	host, guest := registeredClients(t, s)
 	root := t.TempDir()
 	text := "1\n00:00:01,000 --> 00:00:07,400\n中文字幕\n\n"
 	gbk, _ := simplifiedchinese.GBK.NewEncoder().Bytes([]byte(text))
@@ -74,7 +74,8 @@ func TestPlayback(t *testing.T) {
 	}
 	for _, q := range []string{"copy", "1080", "720", "480", "360"} {
 		t.Run(q, func(t *testing.T) {
-			host, _ := clients(t, s)
+			host := host
+			host.t = t
 			url := path + "hls/"
 			params := "?quality=" + q + "&audio=2"
 			list := host.call(200, "GET", url+"index.m3u8"+params, nil).Body.String()
@@ -134,11 +135,88 @@ func TestPlayback(t *testing.T) {
 	}
 }
 
+func TestHEVCPlayback(t *testing.T) {
+	s := openTestServer(t, t.TempDir())
+	defer s.close()
+	if s.tools.mask() != 3 {
+		t.Skip("media tools unavailable")
+	}
+	host, _ := registeredClients(t, s)
+	root := t.TempDir()
+	args := []string{"-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=12",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-t", "6", "-c:v", "libx265", "-preset", "ultrafast",
+		"-x265-params", "pools=1:log-level=error", "-pix_fmt", "yuv420p10le", "-tag:v", "hvc1",
+		"-c:a", "aac", filepath.Join(root, "主机解码.mp4")}
+	if b, err := exec.Command(s.tools.ffmpeg, args...).CombinedOutput(); err != nil {
+		if bytes.Contains(b, []byte("Unknown encoder")) {
+			t.Skip("test video needs libx265")
+		}
+		t.Fatal(err, string(b))
+	}
+	host.call(200, "POST", "/api/admin/libraries", library{Name: "HEVC", Kind: "video", Root: root})
+	waitScan(t, s)
+	<-s.playback.ready
+	const path = "/api/videos/1/"
+	playback := func() capabilities {
+		res := decode[struct {
+			Info         mediaInfo
+			Capabilities capabilities
+		}](t, host.call(200, "GET", path+"playback", nil))
+		if m := res.Info; m.Video != "hevc" || m.VideoTag != "hvc1" || m.VideoProfile != "Main 10" || m.VideoLevel <= 0 {
+			t.Fatalf("unexpected video metadata: %+v", m)
+		}
+		return res.Capabilities
+	}
+	if c := playback(); c.HEVCDecoder == "" || !slices.Contains(c.HEVCDecoders, "hevc") {
+		t.Fatalf("HEVC probe failed: %+v", c)
+	}
+	host.call(400, "PUT", "/api/admin/config", map[string]string{"hevcDecoder": "h264"})
+	host.call(200, "PUT", "/api/admin/config", map[string]string{"hevcDecoder": "hevc"})
+	if playback().HEVCDecoder != "hevc" {
+		t.Fatal("software decoder preference ignored")
+	}
+	host.call(422, "GET", path+"hls/index.m3u8?quality=copy", nil)
+	host.call(200, "GET", path+"hls/index.m3u8?quality=720", nil)
+	checkSegment := func(part string) {
+		t.Helper()
+		b := host.call(200, "GET", path+"hls/"+part+".ts?quality=720", nil).Body.Bytes()
+		probe := exec.Command(s.tools.probe, "-v", "error", "-f", "mpegts", "-i", "pipe:0", "-count_frames",
+			"-show_entries", "stream=codec_name,pix_fmt,nb_read_frames", "-of", "csv=p=0")
+		probe.Stdin = bytes.NewReader(b)
+		out, err := probe.CombinedOutput()
+		if err != nil || !bytes.Contains(out, []byte("h264,yuv420p,")) || !bytes.Contains(out, []byte("aac,")) || bytes.Contains(out, []byte("N/A")) {
+			t.Fatalf("HEVC segment %s: %v %s", part, err, out)
+		}
+	}
+	checkSegment("0")
+	// A driver can accept the probe frame but reject 10-bit video.
+	s.playback.mu.Lock()
+	s.playback.hevcDecoders = []string{"unavailable_test_decoder", "hevc"}
+	s.playback.mu.Unlock()
+	host.call(200, "PUT", "/api/admin/config", map[string]string{"hevcDecoder": "auto"})
+	checkSegment("1") // After the audio track ends, the video must still play.
+	f, err := s.source(1)
+	if err != nil || s.playback.get(f.key+"/software/unavailable_test_decoder") != true || playback().HEVCDecoder != "unavailable_test_decoder" {
+		t.Fatal("expected a per-file software fallback")
+	}
+	host.call(200, "PUT", "/api/admin/config", map[string]bool{"enabled": false})
+	if c := playback(); c.HEVCDecoder != "" || len(c.HEVCDecoders) > 0 {
+		t.Fatal("host decode still advertised after disabling transcoding")
+	}
+	host.call(403, "GET", path+"hls/0.ts?quality=720", nil)
+	s.playback.mu.Lock()
+	s.playback.hevcDecoders = nil
+	s.playback.mu.Unlock()
+	host.call(200, "PUT", "/api/admin/config", map[string]bool{"enabled": true})
+	host.call(503, "GET", path+"hls/index.m3u8?quality=720", nil)
+	host.call(206, "GET", path+"stream", nil, "Range", "bytes=0-31")
+}
+
 func TestQueueScopes(t *testing.T) {
 	s := openTestServer(t, t.TempDir())
 	defer s.close()
 	waitScan(t, s)
-	host, _ := clients(t, s)
+	host, _ := registeredClients(t, s)
 	if _, err := s.db.Exec("INSERT INTO libraries(name,root,kind) VALUES('series',?,'tv')", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}

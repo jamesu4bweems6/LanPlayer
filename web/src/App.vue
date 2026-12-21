@@ -1,14 +1,13 @@
 <script setup>
 import { nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { House, LibraryBig, History, Settings, Search, Smartphone, RefreshCw, LoaderCircle, WifiOff, Heart } from '@lucide/vue'
+import { House, LibraryBig, History, Settings, Search, LogIn, RefreshCw, LoaderCircle, WifiOff, Heart } from '@lucide/vue'
 import { app, route, updateRoute, session, sync, notify } from './state'
 import Home from './Home.vue'
 import Browse from './Browse.vue'
 import Details from './Details.vue'
 import Player from './Player.vue'
 import SettingsPage from './SettingsPage.vue'
-import Pair from './Pair.vue'
-import Connect from './Connect.vue'
+import Auth from './Auth.vue'
 import NewLibrary from './NewLibrary.vue'
 import Sheet from './Sheet.vue'
 import AdminDashboard from './AdminDashboard.vue'
@@ -59,7 +58,9 @@ let poll
 async function refresh() {
   clearTimeout(poll)
   try {
-    if (!document.hidden && app.authorized && route.value.page !== 'play') {
+    if (!document.hidden && !app.authorized && !app.offline) {
+      await session()
+    } else if (!document.hidden && app.authorized && route.value.page !== 'play') {
       await sync()
       app.offline = ''
     }
@@ -72,11 +73,6 @@ onMounted(async () => {
   window.addEventListener('scroll', onScroll, { passive: true })
   document.addEventListener('visibilitychange', refresh)
   await session()
-  if (route.value.page === 'connect' && app.host) {
-    history.replaceState(history.state, '', '#home')
-    updateRoute()
-    app.modal = 'connect'
-  }
   poll = setTimeout(refresh, 2000)
 })
 onUnmounted(() => {
@@ -93,9 +89,8 @@ onUnmounted(() => {
     <WifiOff :size="36" /><p>{{ app.offline }}</p>
     <button class="btn" @click="session"><RefreshCw /> 重试</button>
   </main>
-  <Pair v-else-if="!app.authorized" />
+  <Auth v-else-if="!app.authorized || app.modal === 'auth'" />
   <Player v-else-if="route.page === 'play'" :key="route.raw" />
-  <AdminDashboard v-else-if="route.page === 'admin' && app.host" />
   <template v-else>
     <header class="topbar" :class="{ scrolled }">
       <div class="shell flex">
@@ -108,8 +103,8 @@ onUnmounted(() => {
         </nav>
         <div class="grow"></div>
         <a href="#search" class="icon" aria-label="搜索" title="搜索" :class="{ accent: route.page === 'search' }"><Search /></a>
-        <button v-if="app.host" class="phone-link" aria-label="连接手机" @click="app.modal = 'connect'">
-          <Smartphone /><span>连接手机</span>
+        <button v-if="!app.authenticated" class="login-link" aria-label="登录" @click="app.modal = 'auth'">
+          <LogIn /><span>登录</span>
         </button>
         <a href="#settings" class="icon desktop" aria-label="设置" title="设置"
            :class="{ accent: route.page === 'settings' }"><Settings /></a>
@@ -120,9 +115,10 @@ onUnmounted(() => {
         <RefreshCw class="spin" :size="15" /> 正在扫描 {{ app.scan.library }}
         <span v-if="app.scan.total"> · {{ app.scan.done }} / {{ app.scan.total }}</span>
       </a>
-      <div :key="route.raw" class="route-view">
+      <div :key="route.raw + ':' + app.user.id" class="route-view">
         <Home v-if="route.page === 'home'" />
-        <SettingsPage v-else-if="route.page === 'settings'" />
+        <AdminDashboard v-else-if="route.page === 'admin' && app.user.admin" />
+        <SettingsPage v-else-if="route.page === 'settings' || route.page === 'admin'" />
         <Details v-else-if="route.page === 'item'" />
         <Browse v-else />
       </div>
@@ -133,10 +129,7 @@ onUnmounted(() => {
         <component :is="icon" />{{ title }}
       </a>
     </nav>
-    <NewLibrary v-if="app.modal === 'library'" @close="app.modal = ''" />
-    <Sheet v-if="app.modal === 'connect'" title="连接手机" @close="app.modal = ''">
-      <Connect />
-    </Sheet>
+    <NewLibrary v-if="app.modal === 'library' && app.user.admin" @close="app.modal = ''" />
     <Sheet v-if="app.confirm" :title="app.confirm.title" @close="app.confirm = null; confirmError = ''">
       <p class="muted">{{ app.confirm.description }}</p>
       <p v-if="confirmError" class="error">{{ confirmError }}</p>

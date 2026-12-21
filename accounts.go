@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// V0.1 and V0.2 shared one implicit profile. The schema change is atomic and
-// preserves token hashes, expiry times, video IDs and the original progress.
+// Upgrade in a single transaction. Keep the original profile for existing media
+// and progress, but leave a fresh database empty until the first registration.
 func migrate(db *sql.DB) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -27,14 +27,15 @@ func migrate(db *sql.DB) error {
 	if err = tx.QueryRow("PRAGMA user_version").Scan(&ver); err != nil {
 		return err
 	}
-	if ver > 1 {
+	if ver > 2 {
 		return errors.New("数据目录来自更高版本，无法打开")
 	}
 	if ver == 0 {
 		_, err = tx.Exec(`
  CREATE TABLE users(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT COLLATE NOCASE UNIQUE NOT NULL,
    enabled INTEGER NOT NULL, unrestricted INTEGER NOT NULL, transcode INTEGER NOT NULL);
- INSERT INTO users VALUES (1,'家庭',1,1,1);
+ INSERT INTO users SELECT 1,'家庭',1,1,1 WHERE EXISTS(SELECT 1 FROM libraries)
+   OR EXISTS(SELECT 1 FROM history) OR EXISTS(SELECT 1 FROM devices);
  ALTER TABLE history RENAME TO history_v02;
  CREATE TABLE history(
    user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -43,11 +44,10 @@ func migrate(db *sql.DB) error {
    PRIMARY KEY(user,video));
  INSERT INTO history SELECT 1,video,position,duration,updated,ended FROM history_v02;
  DROP TABLE history_v02;
- ALTER TABLE devices RENAME TO devices_v02;
+ DROP TABLE devices;
  CREATE TABLE devices(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, token TEXT UNIQUE NOT NULL,
    expires INTEGER NOT NULL, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE);
- INSERT INTO devices SELECT id,name,token,expires,1 FROM devices_v02;
- DROP TABLE devices_v02;
+
  CREATE TABLE permissions(user INTEGER REFERENCES users(id) ON DELETE CASCADE, library INTEGER REFERENCES libraries(id) ON DELETE CASCADE, PRIMARY KEY(user,library));
  CREATE TABLE favorites(user INTEGER REFERENCES users(id) ON DELETE CASCADE,video INTEGER REFERENCES videos(id) ON DELETE CASCADE,added INTEGER NOT NULL, PRIMARY KEY(user,video));
  CREATE TABLE pins(library INTEGER PRIMARY KEY REFERENCES libraries(id) ON DELETE CASCADE, salt BLOB NOT NULL, hash BLOB NOT NULL);
@@ -55,15 +55,32 @@ func migrate(db *sql.DB) error {
  CREATE TABLE metadata(video INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, title TEXT NOT NULL, plot TEXT NOT NULL, year TEXT NOT NULL, genre TEXT NOT NULL, rating TEXT NOT NULL, manual INTEGER NOT NULL);
  CREATE TABLE posters(video INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, image BLOB NOT NULL, updated INTEGER NOT NULL, manual INTEGER NOT NULL, source TEXT NOT NULL);
  CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+ PRAGMA user_version=1;`)
+		if err != nil {
+			return err
+		}
+	}
+	if ver < 2 {
+		// No legacy token may authenticate an account, especially the old owner.
+		// Device zero is a read-only guest and can only see libraries without PINs.
+		_, err = tx.Exec(`
+ DELETE FROM devices;
+ ALTER TABLE users ADD COLUMN admin INTEGER NOT NULL DEFAULT 0;
+ ALTER TABLE users ADD COLUMN password_salt BLOB;
+ ALTER TABLE users ADD COLUMN password_hash BLOB;
+ CREATE UNIQUE INDEX one_admin ON users(admin) WHERE admin=1;
+ DROP VIEW IF EXISTS device_access;
  CREATE VIEW device_access AS
  SELECT d.id AS device,l.id AS library,
- (p.library IS NOT NULL AND coalesce(g.expires,0)<=unixepoch()*1000) AS locked
+ (NOT u.admin AND p.library IS NOT NULL AND coalesce(g.expires,0)<=unixepoch()*1000) AS locked
  FROM devices d JOIN users u ON d.user=u.id CROSS JOIN libraries l
  LEFT JOIN permissions a ON a.library=l.id AND a.user=d.user
  LEFT JOIN pins p ON p.library=l.id
  LEFT JOIN unlocks g ON g.library=l.id AND g.device=d.id
- WHERE u.enabled AND (u.unrestricted OR a.library IS NOT NULL);
- PRAGMA user_version=1;`)
+ WHERE u.enabled AND (u.unrestricted OR a.library IS NOT NULL)
+ UNION ALL
+ SELECT 0,l.id,0 FROM libraries l WHERE NOT EXISTS(SELECT 1 FROM pins WHERE library=l.id);
+ PRAGMA user_version=2;`)
 		if err != nil {
 			return err
 		}
@@ -72,14 +89,17 @@ func migrate(db *sql.DB) error {
 }
 
 type account struct {
-	ID        int64   `json:"id"`
-	Name      string  `json:"name"`
-	Enabled   bool    `json:"enabled"`
-	All       bool    `json:"all"`
-	Transcode bool    `json:"transcode"`
-	Libraries []int64 `json:"libraries"`
+	Admin       bool    `json:"admin"`
+	HasPassword bool    `json:"hasPassword"`
+	ID          int64   `json:"id"`
+	Name        string  `json:"name"`
+	Enabled     bool    `json:"enabled"`
+	All         bool    `json:"all"`
+	Transcode   bool    `json:"transcode"`
+	Libraries   []int64 `json:"libraries"`
 }
 type viewer struct {
+	Admin     bool   `json:"admin"`
 	ID        int64  `json:"id"`
 	Device    int64  `json:"device"`
 	Name      string `json:"name"`
@@ -88,31 +108,21 @@ type viewer struct {
 type identityKey struct{}
 
 func current(r *http.Request) viewer { return r.Context().Value(identityKey{}).(viewer) }
-func (s *server) identify(r *http.Request, host bool) viewer {
-	var v viewer
-	if host {
-		v.ID = 1
-		v.Transcode = true
-		_ = s.db.QueryRow("SELECT name FROM users WHERE id=1").Scan(&v.Name)
-		return v
+func (s *server) identify(r *http.Request) (viewer, error) {
+	c, err := r.Cookie(sessionCookie)
+	if err == nil && len(c.Value) == 43 {
+		var v viewer
+		err = s.db.QueryRow(`SELECT u.id,d.id,u.name,u.admin,u.transcode FROM devices d JOIN users u ON u.id=d.user
+			WHERE d.token=? AND d.expires>? AND u.enabled`, tokenHash(c.Value), now()).Scan(&v.ID, &v.Device, &v.Name, &v.Admin, &v.Transcode)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return v, err
+		}
 	}
-	c, err := r.Cookie(cookieName)
-	if err != nil || len(c.Value) != 43 {
-		return v
-	}
-	err = s.db.QueryRow(`SELECT u.id,d.id,u.name,u.transcode FROM devices d JOIN users u ON u.id=d.user
-   WHERE d.token=? AND d.expires>? AND u.enabled`, tokenHash(c.Value), now()).Scan(&v.ID, &v.Device, &v.Name, &v.Transcode)
-	if err != nil {
-		return viewer{}
-	}
-	return v
+	return viewer{Name: "访客", Transcode: true}, nil
 }
 
 // Only integer IDs obtained from SQLite are interpolated into the fixed SQL fragment.
 func (v viewer) scope() string {
-	if v.Device == 0 {
-		return "1"
-	}
 	return fmt.Sprintf("v.library IN (SELECT library FROM device_access WHERE device=%d AND NOT locked)", v.Device)
 }
 func (s *server) videoRoute(fn http.HandlerFunc) http.HandlerFunc {
@@ -132,7 +142,7 @@ func (s *server) videoRoute(fn http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *server) accounts() ([]account, error) {
-	rows, err := s.db.Query(`SELECT u.id,u.name,u.enabled,u.unrestricted,u.transcode,coalesce(a.library,0)
+	rows, err := s.db.Query(`SELECT u.id,u.name,u.admin,u.password_hash IS NOT NULL,u.enabled,u.unrestricted,u.transcode,coalesce(a.library,0)
    FROM users u LEFT JOIN permissions a ON a.user=u.id ORDER BY u.id,a.library`)
 	if err != nil {
 		return nil, err
@@ -142,7 +152,7 @@ func (s *server) accounts() ([]account, error) {
 	for rows.Next() {
 		var a account
 		var lib int64
-		if err = rows.Scan(&a.ID, &a.Name, &a.Enabled, &a.All, &a.Transcode, &lib); err != nil {
+		if err = rows.Scan(&a.ID, &a.Name, &a.Admin, &a.HasPassword, &a.Enabled, &a.All, &a.Transcode, &lib); err != nil {
 			return nil, err
 		}
 		if len(out) == 0 || out[len(out)-1].ID != a.ID {
@@ -165,13 +175,17 @@ func (s *server) users(w http.ResponseWriter, r *http.Request) {
 	reply(w, users)
 }
 func (s *server) saveUser(w http.ResponseWriter, r *http.Request) {
-	var a account
-	if !body(w, r, &a) {
+	var input struct {
+		account
+		Password string `json:"password"`
+	}
+	if !body(w, r, &input) {
 		return
 	}
+	a := input.account
 	a.ID = idOf(r)
 	a.Name = strings.TrimSpace(a.Name)
-	if a.Name == "" || len([]rune(a.Name)) > 32 {
+	if !validName(a.Name) {
 		fail(w, 400, "请输入 1 到 32 个字符的用户名")
 		return
 	}
@@ -179,9 +193,13 @@ func (s *server) saveUser(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "无效的用户")
 		return
 	}
-	if a.ID == 1 {
-		a.Enabled = true
-		a.All = true
+	var salt, hash []byte
+	if a.ID == 0 || input.Password != "" {
+		if !validPassword(input.Password) {
+			fail(w, 400, passwordHint)
+			return
+		}
+		salt, hash = newPassword(input.Password)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -189,20 +207,27 @@ func (s *server) saveUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var result sql.Result
+	// Roles are never taken from the request.
 	if a.ID == 0 {
-		result, err = tx.Exec("INSERT INTO users(name,enabled,unrestricted,transcode) VALUES(?,?,?,?)", a.Name, a.Enabled, a.All, a.Transcode)
+		a.Admin, a.HasPassword = false, true
+		var result sql.Result
+		result, err = tx.Exec(`INSERT INTO users(name,enabled,unrestricted,transcode,password_salt,password_hash)
+			VALUES(?,?,?,?,?,?)`, a.Name, a.Enabled, a.All, a.Transcode, salt, hash)
 		if err == nil {
-			a.ID, _ = result.LastInsertId()
+			a.ID, err = result.LastInsertId()
 		}
 	} else {
-		result, err = tx.Exec("UPDATE users SET name=?,enabled=?,unrestricted=?,transcode=? WHERE id=?", a.Name, a.Enabled, a.All, a.Transcode, a.ID)
-		if err == nil {
-			if n, _ := result.RowsAffected(); n == 0 {
-				dbError(w, sql.ErrNoRows)
-				return
-			}
+		if err = tx.QueryRow("SELECT admin,password_hash IS NOT NULL FROM users WHERE id=?", a.ID).Scan(&a.Admin, &a.HasPassword); err != nil {
+			dbError(w, err)
+			return
 		}
+		if a.Admin {
+			a.Enabled, a.All = true, true
+		}
+		a.HasPassword = a.HasPassword || hash != nil
+		_, err = tx.Exec(`UPDATE users SET name=?,enabled=?,unrestricted=?,transcode=?,
+			password_salt=coalesce(?,password_salt),password_hash=coalesce(?,password_hash) WHERE id=?`,
+			a.Name, a.Enabled, a.All, a.Transcode, salt, hash, a.ID)
 	}
 	if err != nil {
 		fail(w, 409, "保存失败，请检查用户名是否重复")
@@ -220,6 +245,13 @@ func (s *server) saveUser(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if !a.Enabled || hash != nil {
+		// A password change keeps only the admin's own current session.
+		if _, err = tx.Exec("DELETE FROM devices WHERE user=? AND id<>?", a.ID, current(r).Device); err != nil {
+			dbError(w, err)
+			return
+		}
+	}
 	if _, err = tx.Exec("DELETE FROM unlocks WHERE device IN (SELECT id FROM devices WHERE user=?)", a.ID); err != nil {
 		dbError(w, err)
 		return
@@ -234,11 +266,11 @@ func (s *server) saveUser(w http.ResponseWriter, r *http.Request) {
 }
 func (s *server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	id := idOf(r)
-	if id <= 1 {
-		fail(w, 400, "不能删除默认用户")
+	if id <= 0 || id == current(r).ID {
+		fail(w, 400, "不能删除管理员")
 		return
 	}
-	if _, err := s.db.Exec("DELETE FROM users WHERE id=?", id); err != nil {
+	if _, err := s.db.Exec("DELETE FROM users WHERE id=? AND NOT admin", id); err != nil {
 		dbError(w, err)
 		return
 	}
@@ -272,6 +304,10 @@ func (s *server) unlock(w http.ResponseWriter, r *http.Request) {
 	v := current(r)
 	id := idOf(r)
 	if v.Device == 0 {
+		fail(w, 403, "请登录后再解锁媒体库")
+		return
+	}
+	if v.Admin {
 		w.WriteHeader(204)
 		return
 	}
@@ -318,6 +354,10 @@ func (s *server) unlock(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) favorite(w http.ResponseWriter, r *http.Request) {
 	v := current(r)
+	if v.ID == 0 {
+		fail(w, 403, "请登录后再收藏")
+		return
+	}
 	var err error
 	if r.Method == "PUT" {
 		_, err = s.db.Exec("INSERT OR IGNORE INTO favorites VALUES(?,?,?)", v.ID, idOf(r), now())

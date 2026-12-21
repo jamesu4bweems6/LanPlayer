@@ -136,7 +136,7 @@ func (s *server) videos(w http.ResponseWriter, r *http.Request) {
 	var args []any
 	dirs := []folder{}
 	if lib > 0 {
-		if user.Device != 0 {
+		if !user.Admin {
 			var locked bool
 			err := s.db.QueryRow("SELECT locked FROM device_access WHERE device=? AND library=?", user.Device, lib).Scan(&locked)
 			if err != nil {
@@ -273,6 +273,10 @@ func (s *server) progress(w http.ResponseWriter, r *http.Request) {
 	// An explicit ended event marks a video as watched, including very short clips.
 	if data.Ended {
 		data.Position = data.Duration
+	}
+	if current(r).ID == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	res, err := s.db.Exec(`INSERT INTO history(user,video,position,duration,updated,ended)
 	 SELECT ?,id,?,?,?,? FROM videos WHERE id=?

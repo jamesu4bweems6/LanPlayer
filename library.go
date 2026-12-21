@@ -29,7 +29,7 @@ func (s *server) visibleLibraries(admin bool, device int64) ([]library, error) {
 	rows, err := s.db.Query(`SELECT l.id,l.name,l.kind,l.root,l.scanned,l.issue,
 	 (SELECT count(*) FROM videos WHERE library=l.id),p.library IS NOT NULL,coalesce(a.locked,0)
 	 FROM libraries l LEFT JOIN pins p ON p.library=l.id LEFT JOIN device_access a ON a.library=l.id AND a.device=?1
-	 WHERE ?1=0 OR a.library IS NOT NULL ORDER BY l.id`, device)
+	 WHERE ?2 OR a.library IS NOT NULL ORDER BY l.id`, device, admin)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,8 @@ func (s *server) libraries(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	reply(w, map[string]any{"libraries": libs, "user": v, "scan": s.visibleScan(v), "historyRevision": s.historyRevision.Load()})
+	reply(w, map[string]any{"libraries": libs, "user": v, "loginRequired": s.config.get().LoginRequired,
+		"scan": s.visibleScan(v), "historyRevision": s.historyRevision.Load()})
 }
 
 func (s *server) status(w http.ResponseWriter, r *http.Request) {
@@ -197,7 +198,7 @@ func (s *server) rescan(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) visibleScan(v viewer) scanState {
 	state := s.scan.state()
-	if v.Device != 0 {
+	if !v.Admin {
 		state.Library = ""
 		state.Done = 0
 		state.Total = 0

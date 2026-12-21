@@ -1,9 +1,8 @@
 <script setup>
 import { ref, watch } from 'vue'
-import { Plus, LibraryBig, Monitor, ChevronRight, LoaderCircle } from '@lucide/vue'
+import { Plus, LibraryBig, Monitor, ChevronRight } from '@lucide/vue'
 import { app, api } from './state'
 import Landscape from './Landscape.vue'
-import Connect from './Connect.vue'
 import LibraryTile from './LibraryTile.vue'
 import VideoCard from './VideoCard.vue'
 import Row from './Row.vue'
@@ -30,7 +29,7 @@ watch(() => app.refresh, load, { immediate: true })
     <div class="skeleton-cards"><div v-for="n in 5" :key="n" class="skeleton-card"></div></div>
   </div>
   <template v-else-if="!home.libraries.length">
-    <div v-if="app.host" class="welcome">
+    <div v-if="app.user.admin" class="welcome">
       <section class="hero">
         <Landscape />
         <div class="hero-content">
@@ -40,14 +39,17 @@ watch(() => app.refresh, load, { immediate: true })
           <button class="btn primary big" @click="app.modal = 'library'"><Plus /> 添加媒体库</button>
         </div>
       </section>
-      <Connect wide />
     </div>
-    <div v-else class="empty"><Monitor :size="42" /><h2>暂无可访问的媒体库</h2><p>请在主机上为「{{ app.user.name }}」分配媒体库。</p></div>
+    <div v-else class="empty">
+      <Monitor :size="42" /><h2>暂无可访问的媒体库</h2>
+      <p v-if="app.authenticated">请联系管理员为「{{ app.user.name }}」分配媒体库。</p>
+      <button v-else class="btn" @click="app.modal = 'auth'">登录账户</button>
+    </div>
   </template>
   <template v-else>
     <Row title="我的媒体" to="#libraries" shape="tiles">
       <LibraryTile v-for="l in home.libraries" :key="l.id" :library="l" />
-      <button v-if="app.host" class="add-tile" @click="app.modal = 'library'"><Plus :size="23" /> 添加媒体库</button>
+      <button v-if="app.user.admin" class="add-tile" @click="app.modal = 'library'"><Plus :size="23" /> 添加媒体库</button>
     </Row>
     <Row v-if="home.continue.length" title="继续观看" to="#history">
       <VideoCard v-for="v in home.continue" :key="v.id" :item="v" wide resume />
@@ -62,7 +64,7 @@ watch(() => app.refresh, load, { immediate: true })
     </template>
     <div v-if="!home.libraries.some(lib => lib.count || lib.locked) && !app.scan.running" class="empty">
       <LibraryBig :size="42" /><h2>还没有发现视频</h2>
-      <a v-if="app.host" href="#settings" class="btn">检查媒体库 <ChevronRight /></a>
+      <a v-if="app.user.admin" href="#settings" class="btn">检查媒体库 <ChevronRight /></a>
     </div>
   </template>
 </template>

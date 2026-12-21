@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "1.0.0"
+const version = "1.1.0"
 
 //go:embed all:web/dist
 var assets embed.FS
@@ -83,11 +83,11 @@ func main() {
 		}
 	}()
 
-	fmt.Printf("\n  LanPlayer v%s\n\n  主机管理    %s\n", version, url)
+	fmt.Printf("\n  LanPlayer v%s\n\n  主机访问    %s\n", version, url)
 	for _, addr := range app.network.urls() {
 		fmt.Println("  手机访问   ", addr)
 	}
-	fmt.Printf("  数据目录    %s\n\n  在主机页面点击「连接手机」生成配对码。\n  保持此窗口开启，按 Ctrl+C 停止服务。\n\n", app.data)
+	fmt.Printf("  数据目录    %s\n\n  新部署的首个注册账户将成为管理员。请先完成注册再分享访问地址。\n  保持此窗口开启，按 Ctrl+C 停止服务。\n\n", app.data)
 	if app.tools.probe == "" || app.tools.ffmpeg == "" {
 		log.Print("未找到完整 FFmpeg 工具，部分视频信息或封面将不可用。")
 	}

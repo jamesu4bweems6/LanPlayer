@@ -103,7 +103,6 @@ func runTray(ctx context.Context, s *server) {
 		systray.SetTooltip("LanPlayer " + version + " · " + s.network.port)
 		home := systray.AddMenuItem("打开 LanPlayer", "")
 		admin := systray.AddMenuItem("管理后台", "")
-		qr := systray.AddMenuItem("显示手机访问二维码", "")
 		address := systray.AddMenuItem("复制局域网地址", "")
 		links := s.network.urls()
 		if len(links) == 0 {
@@ -134,9 +133,7 @@ func runTray(ctx context.Context, s *server) {
 			case <-home.ClickedCh:
 				open("")
 			case <-admin.ClickedCh:
-				open("/#settings")
-			case <-qr.ClickedCh:
-				open("/#connect")
+				open("/#admin")
 			case <-address.ClickedCh:
 				if len(links) > 0 {
 					if err := clipboard.WriteAll(links[0]); err != nil {

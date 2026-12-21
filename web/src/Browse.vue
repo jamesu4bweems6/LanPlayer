@@ -106,10 +106,15 @@ onUnmounted(() => { clearTimeout(debounce); requestId++ })
     <h1 class="truncate">{{ title }}</h1>
     <span v-if="library && !library.locked" class="count">{{ library.count }}</span>
     <div class="grow"></div>
-    <button v-if="library?.protected && !library.locked && !app.host" class="btn small" @click="unlock(true)"><LockKeyhole /> 锁定</button>
-    <button v-if="page === 'libraries' && app.host" class="btn primary" @click="app.modal = 'library'"><Plus /> 添加媒体库</button>
+    <button v-if="library?.protected && !library.locked && !app.user.admin" class="btn small" @click="unlock(true)"><LockKeyhole /> 锁定</button>
+    <button v-if="page === 'libraries' && app.user.admin" class="btn primary" @click="app.modal = 'library'"><Plus /> 添加媒体库</button>
   </div>
-  <form v-if="library?.locked" class="panel unlock-panel" @submit.prevent="unlock()">
+  <div v-if="!app.authenticated && ['favorites', 'history'].includes(page)" class="empty">
+    <Heart v-if="page === 'favorites'" :size="42" /><History v-else :size="42" />
+    <p>登录后即可查看{{ title }}。</p>
+    <button class="btn primary" @click="app.modal = 'auth'">登录账户</button>
+  </div>
+  <form v-else-if="library?.locked" class="panel unlock-panel" @submit.prevent="unlock()">
     <LockKeyhole class="accent" :size="34" /><h2>解锁媒体库</h2>
     <p class="muted">本次解锁在当前设备上有效 12 小时。</p>
     <label class="field">访问 PIN<input v-model="pin" type="password" required inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" maxlength="8" placeholder="输入 4 至 8 位数字"></label>
@@ -120,7 +125,7 @@ onUnmounted(() => { clearTimeout(debounce); requestId++ })
     <div v-if="app.libraries.length" class="grid">
       <LibraryTile v-for="l in app.libraries" :key="l.id" :library="l" />
     </div>
-    <div v-else class="empty"><FolderOpen :size="42" /><p>请在主机上添加视频文件夹。</p></div>
+    <div v-else class="empty"><FolderOpen :size="42" /><p>{{ app.user.admin ? '请添加视频文件夹。' : '暂无可访问的媒体库。' }}</p></div>
   </template>
   <template v-else>
     <div v-if="page === 'search'" class="search-box flex">
@@ -133,7 +138,7 @@ onUnmounted(() => { clearTimeout(debounce); requestId++ })
         <a :class="{ selected: folder !== null }" :href="'#lib/' + id + '?folder='"><Folder /> 文件夹</a>
       </div>
       <div class="grow"></div>
-      <select v-if="folder === null" v-model="filter" aria-label="观看状态">
+      <select v-if="folder === null && app.authenticated" v-model="filter" aria-label="观看状态">
         <option value="">全部状态</option><option value="unwatched">未看</option>
         <option value="watching">观看中</option><option value="watched">已看完</option>
       </select>

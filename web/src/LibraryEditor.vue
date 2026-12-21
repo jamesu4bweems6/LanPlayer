@@ -32,7 +32,7 @@ async function save() {
         <input v-model="pin" type="password" autocomplete="new-password" pattern="[0-9]{4,8}" maxlength="8" inputmode="numeric" placeholder="4 至 8 位数字，留空保持不变">
       </label>
       <label v-if="library.protected" class="choice"><input v-model="remove" type="checkbox">移除现有 PIN</label>
-      <small>PIN 仅用于已获授权的局域网设备，主机可直接访问。</small>
+      <small>设置 PIN 后访客看不到此库。普通用户需获得访问权限并输入 PIN，管理员可直接访问。</small>
       <p v-if="error" class="error">{{ error }}</p>
       <footer class="actions">
         <button type="button" class="btn" @click="emit('close')">取消</button>

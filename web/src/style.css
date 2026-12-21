@@ -41,11 +41,11 @@ small { display: block; font-size: 13px; font-weight: 400 }
 .flex { display: flex; align-items: center; gap: 10px }
 .grow { flex: 1; min-width: 0 }
 .truncate { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.icon, .btn, .phone-link, .brand, .segments > * { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; gap: 8px }
+.icon, .btn, .login-link, .brand, .segments > * { display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; gap: 8px }
 .icon { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0 }
 .icon svg { width: 21px; height: 21px }
 .btn { border-radius: 10px; background: #ffffff12; min-height: 40px; padding: 0 17px; font-size: 14px; font-weight: 500 }
-.btn svg, .phone-link svg { width: 18px; height: 18px }
+.btn svg, .login-link svg { width: 18px; height: 18px }
 .btn.big { min-height: 48px; padding: 0 24px; font-size: 16px; gap: 9px; border-radius: 11px }
 .btn.big svg { width: 21px; height: 21px }
 .btn.small { min-height: 34px; font-size: 13px; padding: 0 12px; gap: 6px }
@@ -54,7 +54,7 @@ small { display: block; font-size: 13px; font-weight: 400 }
 .btn.soft { background: #60be511c; color: #82dc78; font-weight: 600 }
 .btn.danger { background: #aa423e }
 @media (hover:hover) {
-  .btn:hover:not(:disabled), .icon:hover:not(:disabled), .phone-link:hover { background-color: #ffffff20 }
+  .btn:hover:not(:disabled), .icon:hover:not(:disabled), .login-link:hover { background-color: #ffffff20 }
   .btn.primary:hover:not(:disabled) { background: #80dc73; box-shadow: 0 4px 24px #5bbc4933 }
   .btn.soft:hover { background: #60be5134 }
   .btn.danger:hover:not(:disabled) { background-color: #cb4843 }
@@ -73,10 +73,10 @@ small { display: block; font-size: 13px; font-weight: 400 }
 .topbar nav a:hover { color: white }
 .topbar nav a.active { background: #ffffff10; color: var(--text) }
 .topbar nav .active svg { color: var(--green) }
-.phone-link { font-size: 14px; height: 38px; border-radius: 20px; padding: 0 15px; border: 1px solid #ffffff20; gap: 7px }
+.login-link { font-size: 14px; height: 38px; border-radius: 20px; padding: 0 15px; border: 1px solid #ffffff20; gap: 7px }
 .mobile { display: none }
 .scanning { display: flex; align-items: center; gap: 10px; color: var(--green); margin-bottom: 16px; font-size: 13px; overflow-wrap: anywhere }
-.center-screen, .empty, .no-device { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 14px }
+.center-screen, .empty { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 14px }
 .center-screen { min-height: 100vh; min-height: 100dvh; padding: 24px }
 .empty { min-height: 32vh; color: var(--muted); padding: 36px 0 }
 .empty > svg { color: #717973 }
@@ -89,8 +89,8 @@ small { display: block; font-size: 13px; font-weight: 400 }
 .toast { position: fixed; z-index: 60; bottom: max(88px, 9vh); left: 50%; transform: translateX(-50%); color: #fff; background: #303331f5; border: 1px solid #ffffff18; padding: 12px 22px; border-radius: 30px; box-shadow: 0 8px 36px #0006; width: max-content; max-width: 90vw; text-align: center; font-size: 14px }
 .page-title { margin: 0 0 25px }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 17px; padding: clamp(22px, 2.2vw, 34px); min-width: 0 }
-.panel h2, .devices h2 { font-size: 18px; gap: 11px }
-.panel h2 svg, .devices h2 svg { color: #80d377; width: 21px }
+.panel h2 { font-size: 18px; gap: 11px }
+.panel h2 svg { color: #80d377; width: 21px }
 .count { border-radius: 7px; background: #ffffff10; color: #c3c8c5; padding: 2px 8px; font-size: 13px; font-weight: 500 }
 .welcome { max-width: 1340px; margin: auto; animation: enter .4s ease-out }
 .hero { border-radius: 20px; background: #15241f; position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; min-height: clamp(320px, 26vw, 385px); padding: 42px 5% }
@@ -102,28 +102,6 @@ small { display: block; font-size: 13px; font-weight: 400 }
 .online { color: #98e18f; display: flex; gap: 10px; align-items: center; font-size: 13px; font-weight: 500 }
 .online i { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 5px #69ce6017 }
 .hero .btn { margin-top: 32px }
-.welcome .connection { margin-top: 24px }
-.connection.wide { display: grid; grid-template-columns: 1.24fr 1fr; gap: 22px }
-.connection:not(.wide) .devices { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 20px }
-.qr-row { display: flex; align-items: center; gap: clamp(20px, 2vw, 32px) }
-.wide .qr-row { margin-top: 23px }
-.qr { width: 144px; border-radius: 10px; background: white; flex: none }
-.qr-row p { color: #cdd2cf; font-size: 14px }
-.qr-row .address { gap: 4px; color: var(--muted); font-size: 14px; margin: 5px 0 14px; font-variant-numeric: tabular-nums }
-.address .icon, .code-line .icon { width: 32px; height: 32px }
-.address .icon svg, .code-line .icon svg { width: 16px }
-.address span { user-select: all; overflow-wrap: anywhere }
-.address select { width: auto; max-width: calc(100% - 35px); padding: 3px; height: auto; font-size: 13px }
-.code-line { min-height: 40px; gap: 8px; flex-wrap: wrap }
-.code-line strong { color: var(--green); font-size: 26px; letter-spacing: .1em; font-variant-numeric: tabular-nums }
-.no-device { font-size: 14px; color: #9ba29e; min-height: 75px }
-.wide .no-device { margin-top: 23px; min-height: 144px }
-.no-device svg { color: #6d7771; stroke-width: 1.4 }
-.device-row { padding: 15px 0; gap: 12px; overflow-wrap: anywhere }
-.device-row + .device-row { border-top: 1px solid var(--line) }
-.devices .device-row:last-child { padding-bottom: 0 }
-.device-row > svg { color: var(--muted); width: 20px }
-.device-row small { margin-top: 3px }
 .settings { display: grid; gap: 22px; grid-template-columns: 1fr }
 .settings > .panel > p { margin: 20px 0; line-height: 1.8 }
 .library-row, .setting-row { padding: 18px 0; gap: 16px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }

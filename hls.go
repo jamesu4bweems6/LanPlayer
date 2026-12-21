@@ -146,13 +146,17 @@ func audioChoice(m mediaInfo, params url.Values) (track, bool) {
 
 func seconds(n float64) string { return strconv.FormatFloat(n, 'f', 6, 64) }
 
-func segmentArgs(f sourceFile, from, to boundary, audio track, q, enc string) []string {
+func segmentArgs(f sourceFile, from, to boundary, audio track, q, decoder, enc string) []string {
 	start := from.cut
 	var trim float64
 	if q == "copy" {
 		trim = min(start, 0.5)
 	}
 	args := []string{"-nostdin", "-v", "error", "-threads", "3", "-filter_threads", "2", "-ss", seconds(start - trim)}
+	if decoder != "" {
+		// Only override the first non-cover input stream. Audio alone is not a valid result.
+		args = append(args, "-abort_on", "empty_output_stream", "-c:V:0", decoder)
+	}
 	args = append(args, inputArgs(f.path)...)
 	if trim > 0 {
 		args = append(args, "-ss", seconds(trim))
@@ -163,6 +167,11 @@ func segmentArgs(f sourceFile, from, to boundary, audio track, q, enc string) []
 		if q == "copy" && audio.Codec == "aac" {
 			args = append(args, "-c:a", "copy")
 		} else {
+			// Keep a short audio track from tripping empty_output_stream on later segments.
+			// The output -t above bounds the silence to this segment.
+			if decoder != "" {
+				args = append(args, "-af", "apad")
+			}
 			args = append(args, "-c:a", "aac", "-ac", "2", "-ar", "48000", "-b:a", "160k")
 		}
 	} else {
@@ -181,16 +190,31 @@ func segmentArgs(f sourceFile, from, to boundary, audio track, q, enc string) []
 	return append(args, "-output_ts_offset", seconds(start+1), "-mpegts_copyts", "1", "-muxdelay", "0", "-f", "mpegts", "pipe:1")
 }
 
-func (p *playbackEngine) segment(ctx context.Context, f sourceFile, from, to boundary, audio track, q string) ([]byte, error) {
+func (p *playbackEngine) segment(ctx context.Context, f sourceFile, from, to boundary, audio track, q, decoder string) ([]byte, error) {
 	caps := p.capabilities()
 	p.mu.Lock()
 	pool := p.workers
 	p.mu.Unlock()
+	// Main 10, high resolutions or unusual chroma formats may exceed a GPU's limits.
+	// Remember failures per source and decoder without disabling hardware for other files.
+	fallbackKey := f.key + "/software/" + decoder
+	canRetryDecode := decoder != "" && decoder != "hevc" && slices.Contains(caps.HEVCDecoders, "hevc")
+	if canRetryDecode && p.get(fallbackKey) == true {
+		decoder = "hevc"
+		canRetryDecode = false
+	}
 	run := func(encoder string) ([]byte, error) {
-		args := segmentArgs(f, from, to, audio, q, encoder)
+		args := segmentArgs(f, from, to, audio, q, decoder, encoder)
 		return p.command(ctx, pool, 40*time.Second, p.tools.ffmpeg, nil, 64<<20, args...)
 	}
 	b, err := run(caps.Encoder)
+	if (err != nil || len(b) == 0) && ctx.Err() == nil && canRetryDecode {
+		decoder = "hevc"
+		b, err = run(caps.Encoder)
+		if err == nil && len(b) > 0 {
+			p.put(fallbackKey, true)
+		}
+	}
 	if (err != nil || len(b) == 0) && ctx.Err() == nil && q != "copy" && caps.Encoder != "libx264" && slices.Contains(caps.Available, "libx264") {
 		b, err = run("libx264")
 		if err == nil && len(b) > 0 {
@@ -240,6 +264,7 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var bounds []boundary
+	var decoder string
 	if q == "copy" {
 		bounds = p.copyBounds(ctx, f, m)
 		if len(bounds) < 2 {
@@ -247,14 +272,23 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		if p.capabilities().Encoder == "" {
+		caps := p.capabilities()
+		if caps.Encoder == "" || (m.Video == "hevc" && caps.HEVCDecoder == "") {
 			select {
 			case <-p.ready:
+				caps = p.capabilities()
 			case <-ctx.Done():
 				return
 			}
 		}
-		if p.capabilities().Encoder == "" {
+		if m.Video == "hevc" {
+			decoder = caps.HEVCDecoder
+			if decoder == "" {
+				fail(w, 503, "主机未检测到可用的 HEVC 解码器")
+				return
+			}
+		}
+		if caps.Encoder == "" {
 			fail(w, 503, "未检测到可用的 H.264 编码器")
 			return
 		}
@@ -271,7 +305,7 @@ func (s *server) hls(w http.ResponseWriter, r *http.Request) {
 	}
 	done := p.addJob(job{Video: idOf(r), User: current(r).Name, Quality: q, Segment: i, Started: now()})
 	defer done()
-	b, err := p.segment(ctx, f, bounds[i], bounds[i+1], audio, q)
+	b, err := p.segment(ctx, f, bounds[i], bounds[i+1], audio, q, decoder)
 	if err != nil || len(b) == 0 {
 		fail(w, 502, "视频处理失败，请切换画质或音轨")
 		return

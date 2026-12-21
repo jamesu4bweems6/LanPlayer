@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch, nextTick } from 'vue'
 import { Check, X, Minus, Plus, Shuffle, Play, RotateCcw, Captions, CaptionsOff, AudioLines, ListVideo, MonitorPlay, Gauge, FileText, Clock3, Type } from '@lucide/vue'
-import { qualityOptions } from './useStream'
+import { canTranscode, qualityOptions } from './useStream'
 
 const props = defineProps({
   tab: String, info: Object, caps: Object, actual: String, quality: String, speed: Number,
@@ -17,9 +17,18 @@ function name(t, i) {
   return [...new Set([t.title, lang].filter(Boolean))].join(' · ') || (props.tab === 'audio' ? '音轨 ' : '字幕 ') + (i + 1)
 }
 const options = computed(() => {
-  if (props.tab === 'quality') return qualityOptions.map(([key, label, sub]) => ({
-    key, label, sub, active: key === props.quality, disabled: !['auto', 'original'].includes(key) && !(props.caps.encoder || props.caps.probing),
-  }))
+  if (props.tab === 'quality') {
+    const convert = canTranscode(props.info, props.caps)
+    return qualityOptions.map(([key, label, sub]) => {
+      const transcode = !['auto', 'original'].includes(key)
+      if (props.info.video === 'hevc') {
+        if (key === 'auto') sub = convert ? '优先直放 HEVC，必要时由主机解码' : '主机解码不可用，仅尝试直放 HEVC'
+        else if (key === 'original') sub = '使用此设备的 HEVC 解码器'
+        else sub = '主机转码 · H.264 · ' + sub
+      }
+      return { key, label, sub, active: key === props.quality, disabled: transcode && !convert }
+    })
+  }
   if (props.tab === 'speed') return [.5, .75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map(key => ({
     key, label: key === 1 ? '1× 正常' : key + '×', active: key === props.speed,
   }))

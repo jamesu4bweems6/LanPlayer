@@ -46,9 +46,18 @@ func TestV02Upgrade(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		s := openTestServer(t, data)
 		waitScan(t, s)
-		_, guest := clients(t, s)
-		guest.cookie = &http.Cookie{Name: cookieName, Value: raw}
-		h := decode[struct{ Continue []video }](t, guest.call(200, "GET", "/api/home", nil))
+		host, guest := clients(t, s)
+		guest.cookie = &http.Cookie{Name: "lanplayer_device", Value: raw}
+		guest.call(401, "GET", "/api/home", nil)
+		guest.cookie = &http.Cookie{Name: sessionCookie, Value: raw}
+		guest.call(401, "GET", "/api/home", nil)
+		if i == 0 {
+			guest.call(403, "POST", "/api/register", credentials{Username: "owner", Password: testPassword})
+			host = host.signIn("register", "owner", testPassword)
+		} else {
+			host = host.signIn("login", "owner", testPassword)
+		}
+		h := decode[struct{ Continue []video }](t, host.call(200, "GET", "/api/home", nil))
 		if len(h.Continue) != 1 || h.Continue[0].Position != 50 {
 			t.Fatal(h)
 		}
@@ -56,16 +65,10 @@ func TestV02Upgrade(t *testing.T) {
 	}
 }
 
-func pairDevice(t *testing.T, owner, c client, user int64) client {
-	t.Helper()
-	code := decode[struct{ Code string }](t, owner.call(200, "POST", "/api/admin/code", map[string]int64{"user": user}))
-	c.cookie = c.call(204, "POST", "/api/pair", map[string]string{"name": "测试设备", "code": code.Code}).Result().Cookies()[0]
-	return c
-}
 func TestUserIsolationAndLocks(t *testing.T) {
 	s := openTestServer(t, t.TempDir())
 	defer s.close()
-	owner, device := clients(t, s)
+	owner, device := registeredClients(t, s)
 	pin := "548216"
 	for i := 1; i <= 2; i++ {
 		root := t.TempDir()
@@ -80,10 +83,20 @@ func TestUserIsolationAndLocks(t *testing.T) {
 		waitScan(t, s)
 	}
 	a := account{Name: "访客", Enabled: true, Libraries: []int64{1}}
-	user := decode[account](t, owner.call(200, "POST", "/api/admin/users", a))
-	visitor := pairDevice(t, owner, device, user.ID)
-	second := pairDevice(t, owner, device, user.ID)
-	list := decode[struct{ Libraries []library }](t, visitor.call(200, "GET", "/api/libraries", nil))
+	input := struct {
+		account
+		Password string
+	}{a, testPassword}
+	result := owner.call(200, "POST", "/api/admin/users", input)
+	if strings.Contains(result.Body.String(), testPassword) {
+		t.Fatal("password in response")
+	}
+	visitor := device.signIn("login", a.Name, testPassword)
+	second := device.signIn("login", a.Name, testPassword)
+	list := decode[struct {
+		Libraries []library
+		User      viewer
+	}](t, visitor.call(200, "GET", "/api/libraries", nil))
 	if len(list.Libraries) != 1 || !list.Libraries[0].Locked || list.Libraries[0].Count != 0 || list.Libraries[0].Root != "" {
 		t.Fatal(list)
 	}
@@ -119,7 +132,7 @@ func TestUserIsolationAndLocks(t *testing.T) {
 		}
 	}
 	visitor.call(204, "POST", "/api/videos/1/activity", map[string]any{"position": 7, "duration": 30, "mode": "原画"})
-	d := s.live.snapshot(1)
+	d := s.live.snapshot(list.User.Device)
 	if !d.Online || d.Position != 7 || d.Title != "片名1" {
 		t.Fatal(d)
 	}
@@ -140,7 +153,7 @@ func TestUserIsolationAndLocks(t *testing.T) {
 func TestPosterAndEdit(t *testing.T) {
 	s := openTestServer(t, t.TempDir())
 	defer s.close()
-	host, phone := clients(t, s)
+	host, phone := registeredClients(t, s)
 	root := t.TempDir()
 	img := image.NewRGBA(image.Rect(0, 0, 30, 40))
 	img.Set(1, 2, color.White)
@@ -170,7 +183,7 @@ func TestPosterAndEdit(t *testing.T) {
 	if len(search.Items) != 1 || search.Items[0].Rating != "9.1" {
 		t.Fatal(search)
 	}
-	phone.call(403, "PUT", "/api/admin/videos/1/metadata", description{Title: "不允许"})
+	phone.call(401, "PUT", "/api/admin/videos/1/metadata", description{Title: "不允许"})
 	host.call(204, "PUT", "/api/admin/videos/1/metadata", description{Title: "手动名称"})
 	host.call(204, "POST", "/api/admin/scan", nil)
 	waitScan(t, s)
@@ -191,7 +204,7 @@ func TestPosterAndEdit(t *testing.T) {
 func TestSettingsAndPINLimits(t *testing.T) {
 	data := t.TempDir()
 	s := openTestServer(t, data)
-	host, _ := clients(t, s)
+	host, _ := registeredClients(t, s)
 	host.call(400, "PUT", "/api/admin/config", preferences{Port: 8098, Enabled: true, Encoder: "auto", Parallel: 7})
 	host.call(200, "PUT", "/api/admin/config", preferences{Port: 8098, Enabled: false, Encoder: "auto", Parallel: 3})
 	s.close()
@@ -213,4 +226,128 @@ func TestSettingsAndPINLimits(t *testing.T) {
 	if s.live.snapshot(1).Online {
 		t.Fatal("stale device marked online")
 	}
+}
+
+func TestConcurrentRegistration(t *testing.T) {
+	s := openTestServer(t, t.TempDir())
+	defer s.close()
+	local, _ := clients(t, s)
+	initial := decode[struct {
+		Registered, Authorized, LoginRequired bool
+		User                                  viewer
+	}](t, local.call(200, "GET", "/api/session", nil))
+	if initial.Registered || initial.Authorized || !initial.LoginRequired || initial.User.Admin {
+		t.Fatal(initial)
+	}
+	local.call(400, "POST", "/api/register", credentials{Username: "bad", Password: "short"})
+	t.Run("first registrations", func(t *testing.T) {
+		for _, name := range []string{"first", "second"} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				_, c := clients(t, s)
+				c = c.signIn("register", name, testPassword)
+				info := decode[struct {
+					Registered, Authenticated bool
+					User                      viewer
+				}](t, c.call(200, "GET", "/api/session", nil))
+				if !info.Registered || !info.Authenticated || info.User.Name != name || info.User.Admin != (info.User.ID == 1) {
+					t.Fatal(info)
+				}
+			})
+		}
+	})
+	users, err := s.accounts()
+	if err != nil || len(users) != 2 || !users[0].Admin || !users[0].All || users[1].Admin || users[1].All {
+		t.Fatal(users, err)
+	}
+	local.call(409, "POST", "/api/register", credentials{Username: " FIRST ", Password: testPassword})
+	local.call(401, "POST", "/api/login", credentials{Username: "second", Password: "wrong-password"})
+	local.call(401, "POST", "/api/login", credentials{Username: "missing", Password: testPassword})
+}
+
+func TestAccountChangesRevokeSessions(t *testing.T) {
+	s := openTestServer(t, t.TempDir())
+	defer s.close()
+	admin, other := registeredClients(t, s)
+	guest := other.signIn("register", "member", testPassword)
+	change := map[string]any{"name": "member", "password": "replacement password", "enabled": true, "admin": true}
+	updated := decode[account](t, admin.call(200, "PUT", "/api/admin/users/2", change))
+	if updated.Admin || !updated.HasPassword {
+		t.Fatal(updated)
+	}
+	guest.call(401, "GET", "/api/home", nil)
+	other.call(401, "POST", "/api/login", credentials{Username: "member", Password: testPassword})
+	guest = other.signIn("login", "member", "replacement password")
+	guest.call(403, "GET", "/api/admin/users", nil)
+	admin.call(200, "PUT", "/api/admin/users/2", account{Name: "member", Enabled: false})
+	admin.call(200, "PUT", "/api/admin/users/2", account{Name: "member", Enabled: true})
+	guest.call(401, "GET", "/api/home", nil)
+	alsoAdmin := other.signIn("login", "owner", testPassword)
+	admin.call(200, "PUT", "/api/admin/users/1", map[string]any{"name": "owner", "enabled": false, "admin": false, "password": "updated owner password"})
+	alsoAdmin.call(401, "GET", "/api/admin/status", nil)
+	admin.call(200, "GET", "/api/admin/status", nil)
+	admin.call(400, "POST", "/api/admin/users", account{Name: "missing password"})
+	other.signIn("login", "owner", "updated owner password")
+}
+
+func TestOptionalLogin(t *testing.T) {
+	data := t.TempDir()
+	s := openTestServer(t, data)
+	defer func() { s.close() }()
+	admin, guest := registeredClients(t, s)
+	pin := "123456"
+	for i, name := range []string{"public", "private"} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, name+".mp4"), []byte("video"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		lib := library{Name: name, Root: root, Kind: "video"}
+		if i == 1 {
+			lib.PIN = &pin
+		}
+		admin.call(200, "POST", "/api/admin/libraries", lib)
+		waitScan(t, s)
+	}
+	admin.call(200, "GET", "/api/videos/2/stream", nil)
+	admin.call(204, "PUT", "/api/videos/1/favorite", nil)
+	admin.call(204, "POST", "/api/videos/1/progress", map[string]int{"position": 7, "duration": 20})
+	admin.call(200, "PUT", "/api/admin/config", map[string]bool{"loginRequired": false})
+	guest.call(200, "GET", "/api/videos/1/stream", nil)
+	s.close()
+	s = openTestServer(t, data)
+	waitScan(t, s)
+	_, guest = clients(t, s)
+	admin.handler = guest.handler
+	info := decode[struct {
+		Authorized, Authenticated, LoginRequired bool
+		User                                     viewer
+	}](t, guest.call(200, "GET", "/api/session", nil))
+	if !info.Authorized || info.Authenticated || info.LoginRequired || info.User.Admin || info.User.ID != 0 {
+		t.Fatal(info)
+	}
+	guest.call(403, "GET", "/api/admin/status", nil)
+	guest.call(403, "PUT", "/api/admin/config", map[string]bool{"loginRequired": true})
+	guest.call(403, "POST", "/api/libraries/2/unlock", map[string]string{"pin": pin})
+	for _, path := range []string{"/api/videos?lib=2&folder=", "/api/videos/2", "/api/videos/2/stream", "/api/videos/2/cover", "/api/videos/2/hls/index.m3u8?quality=copy"} {
+		guest.call(404, "GET", path, nil)
+	}
+	for _, path := range []string{"/api/libraries", "/api/home", "/api/videos", "/api/videos?queue=tree"} {
+		b := guest.call(200, "GET", path, nil).Body.String()
+		if !strings.Contains(b, "public") || strings.Contains(b, "private") {
+			t.Fatal(b)
+		}
+	}
+	guest.call(403, "PUT", "/api/videos/1/favorite", nil)
+	guest.call(204, "POST", "/api/videos/1/progress", map[string]int{"position": 10, "duration": 20})
+	check := func(c client, position float64) {
+		v := decode[struct{ Item video }](t, c.call(200, "GET", "/api/videos/1", nil)).Item
+		if v.Position != position || v.Favorite != (position != 0) {
+			t.Fatal(v)
+		}
+	}
+	check(guest, 0)
+	check(guest.signIn("login", "owner", testPassword), 7)
+	admin.call(200, "PUT", "/api/admin/config", map[string]bool{"loginRequired": true})
+	guest.call(401, "GET", "/api/videos/1/stream", nil)
+	check(admin, 7)
 }

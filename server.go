@@ -24,7 +24,6 @@ type server struct {
 	network         lan
 	tools           mediaTools
 	playback        *playbackEngine
-	pair            pairing
 	live            liveState
 	config          serviceConfig
 	desktop         *desktopService
@@ -103,7 +102,8 @@ func (s *server) close() {
 func (s *server) handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/session", s.session)
-	m.HandleFunc("POST /api/pair", s.authorize)
+	m.HandleFunc("POST /api/register", s.register)
+	m.HandleFunc("POST /api/login", s.login)
 	m.HandleFunc("POST /api/logout", s.logout)
 	m.HandleFunc("GET /api/home", s.home)
 	m.HandleFunc("POST /api/libraries/{id}/unlock", s.unlock)
@@ -142,9 +142,9 @@ func (s *server) handler() http.Handler {
 	m.HandleFunc("POST /api/admin/libraries", s.addLibrary)
 	m.HandleFunc("DELETE /api/admin/libraries/{id}", s.removeLibrary)
 	m.HandleFunc("POST /api/admin/scan", s.rescan)
-	m.HandleFunc("GET /api/admin/devices", s.devices)
-	m.HandleFunc("POST /api/admin/code", s.newCode)
-	m.HandleFunc("DELETE /api/admin/devices/{id}", s.revoke)
+	m.HandleFunc("GET /api/admin/sessions", s.sessions)
+	m.HandleFunc("DELETE /api/admin/sessions/{id}", s.revoke)
+	m.HandleFunc("GET /api/admin/links", s.links)
 	files := http.FileServerFS(s.ui)
 	m.Handle("GET /assets/", files)
 	m.Handle("GET /logo.svg", files)

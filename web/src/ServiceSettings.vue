@@ -1,14 +1,13 @@
 <script setup>
 import { ref } from 'vue'
 import { Server, HardDrive, Monitor, RefreshCw, Trash2, Check } from '@lucide/vue'
-import { api, ask, notify, size, app } from './state'
+import { api, ask, notify, size, app, encoderName, hevcDecoderName } from './state'
 
 const props = defineProps({ overview: Object, status: Object })
 const emit = defineEmits(['reload'])
 const form = ref({ ...props.overview.config })
 const busy = ref(false)
 const error = ref('')
-const encoderName = { libx264: 'CPU · x264', h264_nvenc: 'NVIDIA · NVENC', h264_qsv: 'Intel · Quick Sync', h264_amf: 'AMD · AMF' }
 async function perform(fn) {
   busy.value = true
   error.value = ''
@@ -27,6 +26,7 @@ function changeStartup(e) {
 function save() {
   perform(async () => {
     form.value = await api('admin/config', 'PUT', form.value)
+    app.loginRequired = form.value.loginRequired
     notify('服务设置已保存')
   })
 }
@@ -43,7 +43,7 @@ function restart() {
   ask('重启服务', '当前播放将中断。服务启动后，局域网设备可使用新地址重新连接。', async () => {
     const result = await api('admin/restart', 'POST')
     notify('服务正在重新启动')
-    const next = 'http://127.0.0.1:' + result.port + '/#settings?tab=service'
+    const next = 'http://' + location.hostname + ':' + result.port + '/#admin?tab=service'
     setTimeout(() => { if (String(result.port) === location.port) location.reload(); else location.href = next }, 2300)
   }, '重启')
 }
@@ -57,12 +57,23 @@ function restart() {
         <input type="checkbox" class="switch" aria-label="登录 Windows 时自动启动" :disabled="busy" :checked="overview.startup" @change="changeStartup">
       </div>
       <div class="setting-row">
+        <div><b>要求用户登录</b><small>关闭后，访客可观看所有未设置 PIN 的媒体库。管理后台仍需管理员登录。</small></div>
+        <input v-model="form.loginRequired" type="checkbox" class="switch" aria-label="要求用户登录">
+      </div>
+      <div class="setting-row">
         <div><b>服务端口</b><small>当前端口 {{ overview.port }}，修改后需重启</small></div>
         <input v-model.number="form.port" class="short-input" type="number" min="1" max="65535" required aria-label="服务端口">
       </div>
       <div class="setting-row">
         <div><b>允许转封装和转码</b><small>关闭后仅支持原文件直放</small></div>
         <input v-model="form.enabled" type="checkbox" class="switch" aria-label="允许转封装和转码">
+      </div>
+      <div class="setting-row">
+        <div><b>HEVC 解码器</b><small>{{ overview.playback.probing ? '正在试解码…' : '当前可用 · ' + (hevcDecoderName[overview.playback.hevcDecoder] || '无') }}</small></div>
+        <select v-model="form.hevcDecoder" :disabled="!form.enabled || overview.playback.probing" aria-label="HEVC 解码器">
+          <option value="auto">自动选择</option>
+          <option v-for="dec in overview.playback.hevcDecoders" :key="dec" :value="dec">{{ hevcDecoderName[dec] || dec }}</option>
+        </select>
       </div>
       <div class="setting-row">
         <div><b>视频编码器</b><small>{{ overview.playback.probing ? '正在试编码…' : '当前可用 · ' + (encoderName[overview.playback.encoder] || '无') }}</small></div>

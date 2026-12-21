@@ -24,6 +24,7 @@ async function load() {
 }
 watch(() => app.refresh, load, { immediate: true })
 async function favorite() {
+  if (!app.authenticated) { app.modal = 'auth'; return }
   if (busy.value) return
   busy.value = true
   try {
@@ -65,7 +66,7 @@ async function favorite() {
           <button class="btn big" :class="{ accent: v.favorite }" :aria-pressed="v.favorite" :disabled="busy" @click="favorite">
             <Heart :fill="v.favorite ? 'currentColor' : 'none'" /> {{ v.favorite ? '已收藏' : '收藏' }}
           </button>
-          <button v-if="app.host" class="icon" title="编辑影片资料" aria-label="编辑影片资料" @click="editing = true"><Pencil /></button>
+          <button v-if="app.user.admin" class="icon" title="编辑影片资料" aria-label="编辑影片资料" @click="editing = true"><Pencil /></button>
         </div>
       </div>
       </div>

@@ -18,10 +18,12 @@ import (
 )
 
 type preferences struct {
-	Port     int    `json:"port"`
-	Enabled  bool   `json:"enabled"`
-	Encoder  string `json:"encoder"`
-	Parallel int    `json:"parallel"`
+	Port          int    `json:"port"`
+	Enabled       bool   `json:"enabled"`
+	Encoder       string `json:"encoder"`
+	HEVCDecoder   string `json:"hevcDecoder"`
+	Parallel      int    `json:"parallel"`
+	LoginRequired bool   `json:"loginRequired"`
 }
 type serviceConfig struct {
 	sync.RWMutex
@@ -31,10 +33,10 @@ type serviceConfig struct {
 func (c *serviceConfig) get() preferences { c.RLock(); defer c.RUnlock(); return c.value }
 func (c *serviceConfig) load(s *server) {
 	port, _ := strconv.Atoi(s.network.port)
-	opt := preferences{port, true, "auto", 2}
+	opt := preferences{Port: port, Enabled: true, Encoder: "auto", HEVCDecoder: "auto", Parallel: 2, LoginRequired: true}
 	var raw string
 	if s.db.QueryRow("SELECT value FROM settings WHERE key='service'").Scan(&raw) == nil {
-		var saved preferences
+		saved := opt
 		if json.Unmarshal([]byte(raw), &saved) == nil && saved.Port > 0 && saved.Port <= 65535 && saved.Parallel >= 1 && saved.Parallel <= 6 {
 			opt = saved
 		}
@@ -52,6 +54,7 @@ func (c *serviceConfig) set(s *server, opt preferences) {
 		p.workers = make(chan struct{}, opt.Parallel)
 	}
 	p.preferred = opt.Encoder
+	p.preferredHEVC = opt.HEVCDecoder
 }
 func savedPort(data string) int {
 	path := filepath.Join(data, "lanplayer.db")
@@ -71,7 +74,7 @@ func savedPort(data string) int {
 	return 8098
 }
 func (s *server) configure(w http.ResponseWriter, r *http.Request) {
-	var opt preferences
+	opt := s.config.get()
 	if !body(w, r, &opt) {
 		return
 	}
@@ -79,8 +82,16 @@ func (s *server) configure(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "端口或并发数超出范围")
 		return
 	}
-	if opt.Encoder != "auto" && !slices.Contains(s.playback.capabilities().Available, opt.Encoder) {
+	caps := s.playback.capabilities()
+	if opt.Encoder != "auto" && !slices.Contains(caps.Available, opt.Encoder) {
 		fail(w, 400, "编码器不可用，请选择自动")
+		return
+	}
+	if opt.HEVCDecoder == "" {
+		opt.HEVCDecoder = "auto"
+	}
+	if opt.HEVCDecoder != "auto" && !slices.Contains(caps.HEVCDecoders, opt.HEVCDecoder) {
+		fail(w, 400, "HEVC 解码器不可用，请选择自动")
 		return
 	}
 	if strconv.Itoa(opt.Port) != s.network.port {
@@ -97,6 +108,9 @@ func (s *server) configure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.config.set(s, opt)
+	if opt.LoginRequired {
+		s.live.interruptGuests()
+	}
 	reply(w, opt)
 }
 
@@ -177,7 +191,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	desktop := s.desktop != nil && runtime.GOOS == "windows"
 	reply(w, map[string]any{"started": s.started, "port": s.network.port, "config": s.config.get(), "videoCount": videos,
 		"users": users, "devices": devices, "totalBytes": totalBytes, "posterBytes": posterBytes, "coverBytes": coverSize, "cacheEntries": entries, "jobs": tasks,
-		"playback": p.capabilities(), "startup": desktop && s.desktop.startupEnabled(), "windows": desktop, "tray": desktop && s.desktop.tray.Load(), "local": s.live.snapshot(0)})
+		"playback": p.capabilities(), "startup": desktop && s.desktop.startupEnabled(), "windows": desktop, "tray": desktop && s.desktop.tray.Load()})
 }
 
 func (s *server) clearCache(w http.ResponseWriter, r *http.Request) {

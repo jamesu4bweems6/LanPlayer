@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,33 +22,37 @@ import (
 )
 
 type playbackEngine struct {
-	tools     mediaTools
-	ctx       context.Context
-	cancel    context.CancelFunc
-	ready     chan struct{}
-	workers   chan struct{}
-	aux       chan struct{}
-	mu        sync.Mutex
-	encoders  []string
-	selected  string
-	preferred string
-	jobs      map[*job]job
-	cache     map[string]any
+	tools         mediaTools
+	ctx           context.Context
+	cancel        context.CancelFunc
+	ready         chan struct{}
+	workers       chan struct{}
+	aux           chan struct{}
+	mu            sync.Mutex
+	encoders      []string
+	selected      string
+	preferred     string
+	hevcDecoders  []string
+	preferredHEVC string
+	jobs          map[*job]job
+	cache         map[string]any
 }
 
 type capabilities struct {
-	Encoder   string   `json:"encoder"`
-	Available []string `json:"available"`
-	Probing   bool     `json:"probing"`
-	Preview   bool     `json:"preview"`
-	Remux     bool     `json:"remux"`
-	Active    int      `json:"active"`
+	Encoder      string   `json:"encoder"`
+	Available    []string `json:"available"`
+	HEVCDecoder  string   `json:"hevcDecoder"`
+	HEVCDecoders []string `json:"hevcDecoders"`
+	Probing      bool     `json:"probing"`
+	Preview      bool     `json:"preview"`
+	Remux        bool     `json:"remux"`
+	Active       int      `json:"active"`
 }
 
 func newPlaybackEngine(parent context.Context, tools mediaTools) *playbackEngine {
 	ctx, cancel := context.WithCancel(parent)
 	p := &playbackEngine{tools: tools, ctx: ctx, cancel: cancel, ready: make(chan struct{}), workers: make(chan struct{}, 2), aux: make(chan struct{}, 2), cache: make(map[string]any)}
-	go p.probeEncoders()
+	go p.probeCodecs()
 	return p
 }
 func (p *playbackEngine) close() { p.cancel(); <-p.ready }
@@ -56,10 +61,16 @@ func (p *playbackEngine) capabilities() capabilities {
 	defer p.mu.Unlock()
 	out := capabilities{
 		Encoder: p.selected, Available: append([]string{}, p.encoders...),
-		Preview: p.tools.ffmpeg != "", Remux: p.tools.mask() == 3, Active: len(p.workers),
+		HEVCDecoders: append([]string{}, p.hevcDecoders...),
+		Preview:      p.tools.ffmpeg != "", Remux: p.tools.mask() == 3, Active: len(p.workers),
 	}
 	if slices.Contains(p.encoders, p.preferred) {
 		out.Encoder = p.preferred
+	}
+	if slices.Contains(p.hevcDecoders, p.preferredHEVC) {
+		out.HEVCDecoder = p.preferredHEVC
+	} else if len(p.hevcDecoders) > 0 {
+		out.HEVCDecoder = p.hevcDecoders[0]
 	}
 	select {
 	case <-p.ready:
@@ -69,11 +80,47 @@ func (p *playbackEngine) capabilities() capabilities {
 	return out
 }
 
-func (p *playbackEngine) probeEncoders() {
+func (p *playbackEngine) probeCodecs() {
 	defer close(p.ready)
 	if p.tools.ffmpeg == "" {
 		return
 	}
+	var probes sync.WaitGroup
+	probes.Go(p.probeEncoders)
+	probes.Go(p.probeHEVC)
+	probes.Wait()
+}
+
+func (p *playbackEngine) probeHEVC() {
+	// One black IDR frame. Testing a real decode doesn't require an HEVC encoder on the host.
+	// ffmpeg -f lavfi -i color=s=320x192:r=24 -c:v libx265 -x265-params info=0 -frames:v 1 -f hevc -
+	sample, err := base64.StdEncoding.DecodeString("AAAAAUABDAH//wFgAAADAJAAAAMAAAMAPJWYCQAAAAFCAQEBYAAAAwCQAAADAAADADygCggMFllZpJMrwFoCAAADAAIAAAMAMBAAAAABRAHBcrRiQAAAASgBrx1leiD3AVv/8k7+xwAf0TKUFaPqqXHKBRiBJ7qgkw2UIAAHxA==")
+	if err != nil {
+		panic(err)
+	}
+	for _, decoder := range []string{"hevc", "hevc_cuvid", "hevc_qsv", "hevc_amf"} {
+		if p.ctx.Err() != nil {
+			return
+		}
+		frame, err := p.command(p.ctx, p.aux, 5*time.Second, p.tools.ffmpeg, sample, 1024,
+			"-nostdin", "-v", "error", "-xerror", "-f", "hevc", "-c:v", decoder, "-i", "pipe:0",
+			"-frames:v", "1", "-vf", "scale=16:16", "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1")
+		if err != nil || len(frame) != 16*16*3/2 {
+			continue
+		}
+		// Make software available immediately, but prefer working hardware in auto mode.
+		p.mu.Lock()
+		at := len(p.hevcDecoders)
+		if at > 0 && p.hevcDecoders[at-1] == "hevc" {
+			at--
+		}
+		p.hevcDecoders = slices.Insert(p.hevcDecoders, at, decoder)
+		p.mu.Unlock()
+	}
+	log.Printf("可用 HEVC 解码器：%v", p.capabilities().HEVCDecoders)
+}
+
+func (p *playbackEngine) probeEncoders() {
 	// A compiled-in encoder still needs compatible hardware and a working driver.
 	for _, enc := range []string{"libx264", "h264_nvenc", "h264_qsv", "h264_amf"} {
 		if p.ctx.Err() != nil {
@@ -108,7 +155,7 @@ func (p *playbackEngine) get(key string) any {
 func (p *playbackEngine) put(key string, value any) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	// Only metadata, key-frame boundaries and small JPEG previews are cached.
+	// Cache small previews, metadata and per-file playback decisions, never video segments.
 	if len(p.cache) >= 256 {
 		for k := range p.cache {
 			delete(p.cache, k)
@@ -196,11 +243,14 @@ type track struct {
 	file      string
 }
 type mediaInfo struct {
-	Duration  float64 `json:"duration"`
-	Video     string  `json:"video"`
-	Audio     []track `json:"audio"`
-	Subtitles []track `json:"subtitles"`
-	start     float64
+	Duration     float64 `json:"duration"`
+	Video        string  `json:"video"`
+	VideoTag     string  `json:"videoTag,omitempty"`
+	VideoProfile string  `json:"videoProfile,omitempty"`
+	VideoLevel   int     `json:"videoLevel,omitempty"`
+	Audio        []track `json:"audio"`
+	Subtitles    []track `json:"subtitles"`
+	start        float64
 }
 
 func (m mediaInfo) audio(id int) (track, bool) {
@@ -221,7 +271,7 @@ func (p *playbackEngine) tracks(ctx context.Context, f sourceFile) mediaInfo {
 		return info
 	}
 	b, err := p.command(ctx, p.aux, 12*time.Second, p.tools.probe, nil, 2<<20, "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", formats,
-		"-show_entries", "format=duration,start_time:stream=index,codec_type,codec_name:stream_tags=language,title:stream_disposition=default,attached_pic", "-of", "json", f.path)
+		"-show_entries", "format=duration,start_time:stream=index,codec_type,codec_name,codec_tag_string,profile,level:stream_tags=language,title:stream_disposition=default,attached_pic", "-of", "json", f.path)
 	if err != nil {
 		return info
 	}
@@ -234,6 +284,9 @@ func (p *playbackEngine) tracks(ctx context.Context, f sourceFile) mediaInfo {
 			Index       int
 			Kind        string `json:"codec_type"`
 			Name        string `json:"codec_name"`
+			Tag         string `json:"codec_tag_string"`
+			Profile     string
+			Level       int
 			Tags        struct{ Title, Language string }
 			Disposition struct {
 				Default int
@@ -254,6 +307,9 @@ func (p *playbackEngine) tracks(ctx context.Context, f sourceFile) mediaInfo {
 		case "video":
 			if info.Video == "" && st.Disposition.Picture == 0 {
 				info.Video = st.Name
+				if st.Name == "hevc" {
+					info.VideoTag, info.VideoProfile, info.VideoLevel = st.Tag, st.Profile, st.Level
+				}
 			}
 		case "audio":
 			info.Audio = append(info.Audio, t)
@@ -281,6 +337,8 @@ func (s *server) playbackInfo(w http.ResponseWriter, r *http.Request) {
 	caps := s.playback.capabilities()
 	if !current(r).Transcode || !s.config.get().Enabled {
 		caps.Encoder = ""
+		caps.HEVCDecoder = ""
+		caps.HEVCDecoders = nil
 		caps.Remux = false
 		caps.Available = nil
 		caps.Probing = false

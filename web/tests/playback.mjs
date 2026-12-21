@@ -112,6 +112,87 @@ async function testPlayerControls({ phone, btn, shot }) {
   console.log('PASS preview fallback and edges, touch cancel, keyboard seek, mute, fullscreen fit, captions and sheet gestures')
 }
 
+async function testHEVC({ phone, btn, link, shot, audioOnly }) {
+  // The desktop browser has no rotation sensor. Keep real fullscreen and real HLS playback.
+  await phone.evaluate(() => {
+    window.directions = []
+    screen.orientation.lock = async direction => { window.directions.push(direction) }
+    screen.orientation.unlock = () => { window.directions.push('unlock') }
+    const canPlay = HTMLMediaElement.prototype.canPlayType
+    window.hevcTypes = []
+    HTMLMediaElement.prototype.canPlayType = function (type) {
+      if (!/hvc1|hev1/.test(type)) return canPlay.call(this, type)
+      window.hevcTypes.push(type)
+      return type.includes('hev1') ? 'probably' : ''
+    }
+  })
+  let direct = 0
+  // Emulate a device that advertises HEVC support but only presents the audio track.
+  await phone.route('**/api/videos/*/stream', route => {
+    direct++
+    return route.fulfill({ path: audioOnly, contentType: 'video/mp4' })
+  })
+  const directions = () => phone.evaluate(() => window.directions)
+  const pauseAtFrame = async width => {
+    await phone.waitForFunction(w => {
+      const v = document.querySelector('video')
+      return v?.videoWidth === w && v.currentTime > .2 && !v.paused
+    }, width)
+    await btn(phone, '暂停').tap()
+    assert.match(await phone.locator('.player-top .badge').textContent(), /主机解码 · 720P/)
+  }
+  await phone.getByPlaceholder('搜索视频或文件夹').fill('HEVC')
+  await phone.locator('.media-link[aria-label="HEVC 01"]').tap()
+  await link(phone, '播放').tap()
+  await pauseAtFrame(180)
+  assert.equal(direct, 0)
+  assert.match(await phone.evaluate(() => window.hevcTypes[0]), /hvc1\.2\.4\.L/)
+  await btn(phone, '画质').tap()
+  await menuReady(phone)
+  await phone.getByText('优先直放 HEVC，必要时由主机解码').waitFor()
+  await shot(phone, 'hevc-quality')
+  await btn(phone, '关闭菜单').tap()
+  await btn(phone, '全屏').tap()
+  await btn(phone, '解锁屏幕方向').waitFor()
+  assert.deepEqual(await directions(), ['portrait'])
+  await checkControls(phone)
+  await shot(phone, 'fullscreen-portrait')
+  await btn(phone, '下一个').tap()
+  await pauseAtFrame(320)
+  assert.ok(direct > 0)
+  assert.match(await phone.evaluate(() => window.hevcTypes[1]), /hev1\.1\.6\.L/)
+  assert.deepEqual(await directions(), ['portrait', 'landscape'])
+  await btn(phone, '解锁屏幕方向').tap()
+  await phone.locator('video').dispatchEvent('resize')
+  await btn(phone, '锁定屏幕方向').tap()
+  await btn(phone, '解锁屏幕方向').waitFor()
+  assert.deepEqual(await directions(), ['portrait', 'landscape', 'unlock', 'portrait'])
+  await phone.evaluate(() => document.exitFullscreen())
+  await btn(phone, '全屏').waitFor()
+  assert.equal((await directions()).at(-1), 'unlock')
+
+  await phone.evaluate(() => {
+    screen.orientation.lock = () => new Promise(resolve => { window.finishLock = resolve })
+  })
+  await btn(phone, '全屏').tap()
+  await phone.waitForFunction(() => !!window.finishLock)
+  await btn(phone, '退出全屏').tap()
+  await btn(phone, '全屏').waitFor()
+  await phone.evaluate(() => { window.finishLock() })
+  assert.equal((await directions()).at(-1), 'unlock')
+  await phone.evaluate(() => {
+    screen.orientation.lock = async () => { throw new DOMException('Unavailable', 'NotSupportedError') }
+  })
+  await btn(phone, '全屏').tap()
+  await btn(phone, '退出全屏').waitFor()
+  assert.equal(await btn(phone, '解锁屏幕方向').count(), 0)
+  await btn(phone, '退出全屏').tap()
+  await btn(phone, '全屏').waitFor()
+  await btn(phone, '返回').tap()
+  await phone.unroute('**/api/videos/*/stream')
+  console.log('PASS HEVC Main 10, audio-only fallback, portrait/landscape, manual lock, late and rejected lock')
+}
+
 export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, url }) {
   const dir = join(media, '连播')
   mkdirSync(dir)
@@ -123,11 +204,20 @@ export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, 
     '-c:v', 'libx264', '-g', '96', '-sc_threshold', '0', '-preset', 'veryfast', '-c:a:0', 'aac', '-c:a:1', 'ac3',
     '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=zho', '-metadata:s:s:0', 'language=zho', '-c:s', 'srt', join(dir, '曲目 01.mkv'))
   make('-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=15', '-t', '13', '-c:v', 'mpeg4', join(dir, '曲目 02.avi'))
+  const hevc = join(media, '解码')
+  mkdirSync(hevc)
+  for (const [name, size, pixel, tag] of [['01', '180x320', 'yuv420p10le', 'hvc1'], ['02', '320x180', 'yuv420p', 'hev1']]) {
+    make('-f', 'lavfi', '-i', 'testsrc2=size=' + size + ':rate=12', '-f', 'lavfi', '-i', 'sine=frequency=440',
+      '-t', '10', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'pools=1:log-level=error',
+      '-pix_fmt', pixel, '-tag:v', tag, '-c:a', 'aac', join(hevc, 'HEVC ' + name + '.mp4'))
+  }
+  const audioOnly = join(hevc, 'audio.m4a')
+  make('-i', join(hevc, 'HEVC 02.mp4'), '-vn', '-c:a', 'copy', '-movflags', '+faststart', audioOnly)
   const post = await pc.request.post(url + '/api/admin/scan', { headers: { 'X-LanPlayer': '1' } })
   assert.equal(post.status(), 204)
   await pc.waitForFunction(async () => {
     const data = await (await fetch('/api/libraries')).json()
-    return !data.scan.running && data.libraries[0].count === 4
+    return !data.scan.running && data.libraries[0].count === 6
   })
   const requests = []
   phone.on('request', r => { if (r.url().includes('/hls/')) requests.push(r.url()) })
@@ -262,4 +352,5 @@ export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, 
   await btn(phone, '关闭菜单').tap()
   await btn(phone, '返回').tap()
   console.log('PASS auto-next countdown, automatic AVI transcode and filtered random queue')
+  await testHEVC({ phone, btn, link, shot, audioOnly })
 }

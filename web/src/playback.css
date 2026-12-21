@@ -424,6 +424,9 @@ html:has(.player), body:has(.player) { overflow: hidden; overscroll-behavior: no
   .control-row .expand-control { margin: 0; background: none }
   .control-row button:active { background-color: #ffffff1f }
 }
+@media (max-width: 400px) {
+  .player.fullscreen .player-top .badge { display: none }
+}
 @media (max-width: 360px) {
   .player { --gut: 14px }
   .player-top { gap: 6px }
