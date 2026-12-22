@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
 export const qualityOptions = [
   ['auto', '自动', '优先原画，按浏览器兼容性切换'],
@@ -13,11 +13,17 @@ export function canTranscode(info, caps) {
   return info.duration > 0 && (caps.probing || !!(caps.encoder && (info.video !== 'hevc' || caps.hevcDecoder)))
 }
 
-function canDirect(el, item, info) {
-  const ext = item.file.split('.').pop().toLowerCase()
+function isAppleMobile() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+}
+
+const mp4Types = ['mp4', 'm4v', 'mov']
+
+function canDirect(el, ext, info, tag = info.videoTag) {
   if (!info.video) return true
   if (ext === 'webm') return info.video !== 'hevc' && !!el.canPlayType('video/webm')
-  if (!['mp4', 'm4v', 'mov'].includes(ext)) return false
+  if (!mp4Types.includes(ext)) return false
   const audio = info.audio.find(t => t.default) || info.audio[0]
   if (audio && !['aac', 'mp3', 'alac'].includes(audio.codec)) return false
   const supports = codec => !!el.canPlayType('video/mp4; codecs="' + codec + '"')
@@ -26,15 +32,22 @@ function canDirect(el, item, info) {
     const profile = info.videoProfile === 'Main 10' ? '2.4' : '1.6'
     const level = info.videoLevel > 0 ? info.videoLevel : 93
     const tags = ['hvc1', 'hev1']
-    return (tags.includes(info.videoTag) ? [info.videoTag] : tags)
-      .some(tag => supports(`${tag}.${profile}.L${level}.B0`))
+    return isAppleMobile() || (tags.includes(tag) ? [tag] : tags)
+      .some(name => supports(`${name}.${profile}.L${level}.B0`))
   }
   const codec = { h264: 'avc1.42E01E', av1: 'av01.0.05M.08', vp9: 'vp09.00.10.08' }[info.video]
   return codec && supports(codec)
 }
 
 export function useStream(player, item, info, capabilities, speed) {
-  const quality = ref('auto')
+  const appleMobile = isAppleMobile()
+  const ext = computed(() => item.value?.file.split('.').pop().toLowerCase())
+  const hevcMP4 = computed(() => info.value.video === 'hevc' && mp4Types.includes(ext.value))
+  const preference = ref('')
+  const quality = computed({
+    get: () => preference.value || (appleMobile && hevcMP4.value ? 'original' : 'auto'),
+    set: value => { preference.value = value },
+  })
   const selectedAudio = ref(-1)
   const actual = ref('')
   const loaded = ref(false)
@@ -70,10 +83,13 @@ export function useStream(player, item, info, capabilities, speed) {
     detach()
     paused.value = true
     if (info.value.video === 'hevc') {
-      if (!canTranscode(info.value, capabilities.value)) {
+      if (quality.value === 'original') {
+        error.value = '此设备无法播放该视频的 HEVC 原画，未进行转码。'
+        if (info.value.videoTag === 'hev1' && !capabilities.value.remux) {
+          error.value += '请检查主机和账户的转封装权限。'
+        }
+      } else if (!canTranscode(info.value, capabilities.value)) {
         error.value = '此设备无法直放 HEVC（H.265），主机解码也不可用。请检查转码权限、视频时长和主机上的 FFmpeg。'
-      } else if (quality.value === 'original') {
-        error.value = '此设备无法直放 HEVC（H.265），请选择「自动」使用主机解码。'
       } else {
         error.value = '主机解码 HEVC（H.265）失败。请尝试降低画质，或在管理后台选择 CPU 软件解码。'
       }
@@ -115,12 +131,14 @@ export function useStream(player, item, info, capabilities, speed) {
     const current = generation
     const el = player.value
     if (!el) return
-    const direct = mode === 'direct'
+    const direct = mode === 'direct' || mode === 'hvc1'
     const hevc = info.value.video === 'hevc'
     actual.value = direct ? '原画' : mode === 'copy' ? '原画 · 转封装' : mode + 'P'
     if (hevc) actual.value = (direct ? 'HEVC · ' : '主机解码 · ') + actual.value
+    if (mode === 'hvc1') actual.value += ' · hvc1'
     const root = '/api/videos/' + item.value.id
-    const url = direct ? root + '/stream' : root + '/hls/index.m3u8?quality=' + mode + '&audio=' + selectedAudio.value
+    const url = direct ? root + (mode === 'hvc1' ? '/hvc1.mp4' : '/stream')
+      : root + '/hls/index.m3u8?quality=' + mode + '&audio=' + selectedAudio.value
     buffering.value = true
     error.value = ''
     paused.value = !desired.play
@@ -179,12 +197,21 @@ export function useStream(player, item, info, capabilities, speed) {
     const compatible = item.value.height > 720 ? '1080' : '720'
     const modes = []
     if (!canConvert && !['auto', 'original'].includes(quality.value)) quality.value = 'auto'
-    if (quality.value === 'original' && !otherTrack) modes.push('direct')
-    else if (!['auto', 'original'].includes(quality.value)) modes.push(quality.value)
+    if (!['auto', 'original'].includes(quality.value)) modes.push(quality.value)
     else {
-      if (!otherTrack && canDirect(player.value, item.value, m)) modes.push('direct')
-      if (cap.remux && m.video === 'h264' && m.duration > 0) modes.push('copy')
-      if (canConvert) modes.push(compatible)
+      const original = quality.value === 'original'
+      if (!otherTrack) {
+        if (original || canDirect(player.value, ext.value, m)) modes.push('direct')
+        if (cap.remux && hevcMP4.value && m.videoTag === 'hev1') {
+          // Both URLs serve the original samples. Prefer hvc1 on Apple mobile.
+          if (appleMobile) modes.unshift('hvc1')
+          else if (original || canDirect(player.value, ext.value, m, 'hvc1')) modes.push('hvc1')
+        }
+      }
+      if (!original) {
+        if (cap.remux && m.video === 'h264' && m.duration > 0) modes.push('copy')
+        if (canConvert) modes.push(compatible)
+      }
       if (!modes.length && !otherTrack) modes.push('direct')
     }
     desired = { at: Math.max(0, at || 0), play: resume }

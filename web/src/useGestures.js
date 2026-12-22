@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref } from 'vue'
 
-export function useGestures({ player, speed, position, duration, dragging, seek, toggle, tap, wake, loaded }) {
+export function useGestures({ player, speed, position, duration, dragging, seek, toggle, tap, wake, loaded, rotated }) {
   const hint = ref('')
   let start, hold, single, hintTimer, lastZone, lastTap = 0
 
@@ -9,10 +9,19 @@ export function useGestures({ player, speed, position, duration, dragging, seek,
     clearTimeout(hintTimer)
     hintTimer = setTimeout(() => { hint.value = '' }, 850)
   }
+  function coords(e, target) {
+    const rect = target.getBoundingClientRect()
+    if (rotated?.value) {
+      return { x: e.clientY - rect.top, y: rect.right - e.clientX, width: rect.height || innerHeight }
+    }
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top, width: rect.width || innerWidth }
+  }
   function begin(e) {
     if (!e.isPrimary || !loaded.value || e.button !== 0) return
-    player.value.setPointerCapture(e.pointerId)
-    start = { x: e.clientX, y: e.clientY, at: position.value, width: player.value.clientWidth, id: e.pointerId }
+    const target = e.currentTarget || player.value
+    target.setPointerCapture?.(e.pointerId)
+    const pt = coords(e, target)
+    start = { x: pt.x, y: pt.y, at: position.value, width: pt.width, id: e.pointerId, target }
     clearTimeout(hold)
     hold = setTimeout(() => {
       if (!start || player.value.paused) return
@@ -24,7 +33,8 @@ export function useGestures({ player, speed, position, duration, dragging, seek,
   }
   function move(e) {
     if (!start || start.id !== e.pointerId || start.held) return
-    const dx = e.clientX - start.x, dy = e.clientY - start.y
+    const pt = coords(e, start.target)
+    const dx = pt.x - start.x, dy = pt.y - start.y
     if (!start.sliding && Math.max(Math.abs(dx), Math.abs(dy)) < 10) return
     clearTimeout(hold)
     if (!start.sliding && Math.abs(dy) > Math.abs(dx)) { start = null; return }

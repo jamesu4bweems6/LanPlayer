@@ -1,7 +1,7 @@
 {
   "name": "lanplayer-web",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.7",
   "type": "module",
   "scripts": {
     "build": "vite build",

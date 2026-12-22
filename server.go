@@ -130,6 +130,7 @@ func (s *server) handler() http.Handler {
 	m.HandleFunc("GET /api/videos", s.videos)
 	m.HandleFunc("GET /api/videos/{id}", s.videoRoute(s.detail))
 	m.HandleFunc("GET /api/videos/{id}/stream", s.videoRoute(s.stream))
+	m.HandleFunc("GET /api/videos/{id}/hvc1.mp4", s.videoRoute(s.hvc1Stream))
 	m.HandleFunc("GET /api/videos/{id}/cover", s.videoRoute(s.cover))
 	m.HandleFunc("GET /api/videos/{id}/playback", s.videoRoute(s.playbackInfo))
 	m.HandleFunc("GET /api/videos/{id}/subtitles/{track}", s.videoRoute(s.subtitles))

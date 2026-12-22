@@ -1,16 +1,36 @@
 <script setup>
 import { computed, onMounted, ref, watch, nextTick } from 'vue'
-import { Check, X, Minus, Plus, Shuffle, Play, RotateCcw, Captions, CaptionsOff, AudioLines, ListVideo, MonitorPlay, Gauge, FileText, Clock3, Type } from '@lucide/vue'
+import { Check, X, Minus, Plus, Shuffle, Play, RotateCcw, Captions, CaptionsOff, AudioLines, ListVideo, MonitorPlay, Gauge, FileText, Clock3, Type, Ratio, Scan, Crop, MoveHorizontal, RectangleHorizontal, ZoomIn, Maximize2 } from '@lucide/vue'
 import { canTranscode, qualityOptions } from './useStream'
 
 const props = defineProps({
   tab: String, info: Object, caps: Object, actual: String, quality: String, speed: Number,
-  selectedAudio: Number, subtitle: Number, offset: Number, subtitleSize: String, autoplay: Boolean, random: Boolean, list: Array, index: Number,
+  selectedAudio: Number, subtitle: Number, offset: Number, subtitleSize: String,
+  aspect: String, zoom: Number, videoSize: Object, canNative: Boolean, rotated: Boolean,
+  autoplay: Boolean, random: Boolean, list: Array, index: Number,
 })
-const emit = defineEmits(['close', 'select', 'toggleAutoplay', 'shuffle', 'delay', 'size'])
-const titles = { quality: '画质', speed: '播放速度', audio: '音轨', subs: '字幕', list: '播放列表' }
-const icons = { quality: MonitorPlay, speed: Gauge, audio: AudioLines, subs: Captions, list: ListVideo }
+const emit = defineEmits(['close', 'select', 'toggleAutoplay', 'shuffle', 'delay', 'size', 'zoom', 'nativeFull'])
+const titles = { quality: '画质', speed: '播放速度', audio: '音轨', subs: '字幕', aspect: '画面比例', list: '播放列表' }
+const icons = { quality: MonitorPlay, speed: Gauge, audio: AudioLines, subs: Captions, aspect: Ratio, list: ListVideo }
 const sizes = [['small', '小'], ['normal', '标准'], ['large', '大']]
+const aspectModes = [
+  ['fit', '自适应', '保持原始比例，显示完整画面', Scan],
+  ['cover', '裁剪铺满', '等比缩放填满画面，边缘可能被裁切', Crop],
+  ['stretch', '拉伸铺满', '拉伸填满整个画面，无黑边', MoveHorizontal],
+  ['16:9', '16:9', '宽屏比例', RectangleHorizontal],
+  ['4:3', '4:3', '经典比例', RectangleHorizontal],
+  ['21:9', '21:9', '超宽银幕比例', RectangleHorizontal],
+]
+function gcd(a, b) { return b ? gcd(b, a % b) : a }
+const aspectNote = computed(() => {
+  const w = props.videoSize?.width || 0
+  const h = props.videoSize?.height || 0
+  if (!w || !h) return '调整画面比例与填充方式'
+  const d = gcd(w, h)
+  const rw = w / d, rh = h / d
+  const ratio = rw <= 32 && rh <= 32 ? `${rw}:${rh}` : `${(w / h).toFixed(2)}:1`
+  return `原始画面 · ${w} × ${h} (${ratio})`
+})
 const languages = { chi: '中文', zho: '中文', zh: '中文', eng: '英语', en: '英语', jpn: '日语', ja: '日语', kor: '韩语', fra: '法语', spa: '西班牙语' }
 function name(t, i) {
   const lang = t.language && t.language !== 'und' ? languages[t.language] || t.language : ''
@@ -22,13 +42,16 @@ const options = computed(() => {
     return qualityOptions.map(([key, label, sub]) => {
       const transcode = !['auto', 'original'].includes(key)
       if (props.info.video === 'hevc') {
-        if (key === 'auto') sub = convert ? '优先直放 HEVC，必要时由主机解码' : '主机解码不可用，仅尝试直放 HEVC'
-        else if (key === 'original') sub = '使用此设备的 HEVC 解码器'
+        if (key === 'auto') sub = convert ? '优先直放 HEVC，必要时转为 H.264' : '主机解码不可用，仅尝试直放 HEVC'
+        else if (key === 'original') sub = '保留 HEVC 和默认音轨，不转码'
         else sub = '主机转码 · H.264 · ' + sub
       }
       return { key, label, sub, active: key === props.quality, disabled: transcode && !convert }
     })
   }
+  if (props.tab === 'aspect') return aspectModes.map(([key, label, sub, icon]) => ({
+    key, label, sub, icon, active: key === props.aspect,
+  }))
   if (props.tab === 'speed') return [.5, .75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].map(key => ({
     key, label: key === 1 ? '1× 正常' : key + '×', active: key === props.speed,
   }))
@@ -49,7 +72,7 @@ const listEl = ref()
 const travel = ref(0)
 let origin = null
 function catchSheet(e) {
-  if (e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('button')) return
+  if (props.rotated || e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('button')) return
   origin = { y: e.clientY, id: e.pointerId }
   e.currentTarget.setPointerCapture(e.pointerId)
 }
@@ -120,6 +143,7 @@ watch(() => props.random, () => {
       </template>
       <template v-else>
         <div v-if="tab === 'quality'" class="menu-note">当前播放 · {{ actual }}</div>
+        <div v-else-if="tab === 'aspect'" class="menu-note">{{ aspectNote }}</div>
         <div ref="listEl" class="menu-scroll" :class="{ speeds: tab === 'speed' }">
           <button v-for="opt in options" :key="opt.key" class="menu-choice" :class="{ selected: opt.active }"
                   :disabled="opt.disabled" :aria-pressed="opt.active" @click="emit('select', opt.key)">
@@ -131,6 +155,21 @@ watch(() => props.random, () => {
           </button>
           <p v-if="tab === 'subs' && !info.subtitles.length" class="menu-note">没有找到字幕。可在视频旁放置同名 SRT、ASS、SSA 或 VTT 文件。</p>
           <p v-if="tab === 'audio' && !info.audio.length" class="menu-note">没有检测到音轨。</p>
+        </div>
+        <div v-if="tab === 'aspect'" class="subtitle-adjust">
+          <div class="delay-control">
+            <span class="adjust-label"><ZoomIn :size="17" />画面缩放</span>
+            <div class="adjust-buttons">
+              <button aria-label="缩小画面" title="缩小 10%" :disabled="zoom <= 0.5" @click="emit('zoom', zoom - .1)"><Minus /></button>
+              <output :class="{ adjusted: zoom !== 1 }" aria-live="polite">{{ Math.round(zoom * 100) }}%</output>
+              <button aria-label="放大画面" title="放大 10%" :disabled="zoom >= 2" @click="emit('zoom', zoom + .1)"><Plus /></button>
+              <button aria-label="重置画面缩放" title="重置为 100%" :disabled="zoom === 1" @click="emit('zoom', 1)"><RotateCcw /></button>
+            </div>
+          </div>
+          <button v-if="canNative" class="menu-choice native-full-btn" @click="emit('nativeFull')">
+            <Maximize2 class="track-icon" :size="20" />
+            <span class="grow">系统原生全屏<small>支持画中画，画面比例由系统控制</small></span>
+          </button>
         </div>
         <div v-if="tab === 'subs' && subtitle !== null" class="subtitle-adjust">
           <div class="caption-size">

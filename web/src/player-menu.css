@@ -160,3 +160,27 @@
   .player-menu { overflow-y: auto }
   .menu-scroll { flex-shrink: 0 }
 }
+.native-full-btn { margin-top: 6px; padding-top: 11px; border-top: 1px solid #ffffff12 }
+.player.rotated .menu-scrim {
+  padding: 0 0 0 var(--left);
+  align-items: stretch;
+  justify-content: flex-end;
+  background: linear-gradient(to right, #0002, #0006);
+}
+.player.rotated .player-menu {
+  width: min(calc(368px + env(safe-area-inset-bottom)), 100%);
+  max-height: 100%;
+  padding: max(8px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)) 12px;
+  border-radius: 18px 0 0 18px;
+  border-block: 0;
+  border-right: 0;
+  transform-origin: center right;
+}
+.player.rotated .menu-heading { padding: 0 1px 4px 12px }
+.player.rotated .menu-heading::before { display: none }
+.player.rotated .menu-heading h2 { font-size: 16px }
+.player.rotated .menu-choice { padding-block: 7px; min-height: 44px; font-size: 14px }
+.player.rotated .subtitle-adjust { margin-top: 3px; padding-top: 4px }
+.player.rotated .delay-control { margin-top: 1px; min-height: 44px }
+.player.rotated .player-sheet-enter-from .player-menu,
+.player.rotated .player-sheet-leave-to .player-menu { transform: translateX(40px) }

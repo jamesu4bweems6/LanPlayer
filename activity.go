@@ -52,7 +52,10 @@ func (l *liveState) device(id int64) *presence {
 	return d
 }
 func (l *liveState) seen(id int64, addr string) {
-	ip, _, _ := net.SplitHostPort(addr)
+	ip := addr
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		ip = host
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	d := l.device(id)

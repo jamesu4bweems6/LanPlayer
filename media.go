@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"os"
@@ -148,6 +149,18 @@ func (t mediaTools) inspect(ctx context.Context, path string) metadata {
 }
 
 func (s *server) stream(w http.ResponseWriter, r *http.Request) {
+	s.serveVideo(w, r, false)
+}
+
+func (s *server) hvc1Stream(w http.ResponseWriter, r *http.Request) {
+	if !current(r).Transcode || !s.config.get().Enabled {
+		fail(w, 403, "主机未授权转封装")
+		return
+	}
+	s.serveVideo(w, r, true)
+}
+
+func (s *server) serveVideo(w http.ResponseWriter, r *http.Request, hvc1 bool) {
 	var root, rel string
 	err := s.db.QueryRow("SELECT l.root,v.file FROM videos v JOIN libraries l ON l.id=v.library WHERE v.id=?", idOf(r)).Scan(&root, &rel)
 	if err != nil {
@@ -165,9 +178,24 @@ func (s *server) stream(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "视频不可用")
 		return
 	}
-	w.Header().Set("Content-Type", mediaType(rel))
+	var content io.ReadSeeker = file
+	mime := mediaType(rel)
+	if hvc1 {
+		if mime != "video/mp4" && mime != "video/quicktime" {
+			fail(w, 422, "仅支持 MP4、M4V 和 MOV")
+			return
+		}
+		view, ok := hevcView(file, st.Size())
+		if !ok {
+			fail(w, 422, "源文件没有可用于 hvc1 播放的 HEVC 配置")
+			return
+		}
+		content = io.NewSectionReader(view, 0, st.Size())
+		mime = "video/mp4"
+	}
+	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Disposition", "inline")
-	http.ServeContent(w, r, st.Name(), st.ModTime(), file)
+	http.ServeContent(w, r, st.Name(), st.ModTime(), content)
 }
 
 func (s *server) cover(w http.ResponseWriter, r *http.Request) {

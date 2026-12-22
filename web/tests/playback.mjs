@@ -79,12 +79,51 @@ async function testPlayerControls({ phone, btn, shot }) {
   await btn(phone, '静音').tap()
   assert.equal(await video.evaluate(v => v.muted), true)
   await btn(phone, '取消静音').tap()
+  const painted = () => video.evaluate(v => {
+    const stage = v.parentElement
+    const w = stage.clientWidth, h = stage.clientHeight
+    const r = v.videoWidth / v.videoHeight, s = w / h
+    const pw = r > s ? w : h * r, ph = r > s ? w / r : h
+    const m = new DOMMatrix(getComputedStyle(v).transform)
+    return { w, h, sx: m.a, sy: m.d, width: pw * m.a, height: ph * m.d }
+  })
+  await btn(phone, '画面比例').tap()
+  await menuReady(phone)
+  assert.match(await phone.locator('.menu-note').innerText(), /原始画面/)
+  await phone.locator('.menu-choice').filter({ hasText: '拉伸铺满' }).tap()
+  await phone.locator('.menu-scrim').waitFor({ state: 'detached' })
+  const stretched = await painted()
+  assert.ok(stretched.width >= stretched.w && stretched.height >= stretched.h &&
+    Math.abs(stretched.width - stretched.w) <= 3 && Math.abs(stretched.height - stretched.h) <= 3, JSON.stringify(stretched))
+  await btn(phone, '画面比例').tap()
+  await menuReady(phone)
+  await phone.locator('.menu-choice').filter({ hasText: '4:3' }).tap()
+  await phone.locator('.menu-scrim').waitFor({ state: 'detached' })
+  const box43 = await painted()
+  assert.ok(Math.abs(box43.width / box43.height - 4 / 3) < 0.02, 'expected 4:3 frame: ' + JSON.stringify(box43))
+  await btn(phone, '画面比例').tap()
+  await menuReady(phone)
+  await btn(phone, '放大画面').tap()
+  await btn(phone, '放大画面').tap()
+  assert.equal(await phone.locator('.subtitle-adjust output').innerText(), '120%')
+  const zoomed = await painted()
+  assert.ok(Math.abs(zoomed.width / zoomed.height - 4 / 3) < 0.02 && zoomed.sx > 1.19, JSON.stringify(zoomed))
+  await btn(phone, '重置画面缩放').tap()
+  assert.equal(await phone.locator('.subtitle-adjust output').innerText(), '100%')
+  await phone.locator('.menu-choice').filter({ hasText: '自适应' }).tap()
+  await phone.locator('.menu-scrim').waitFor({ state: 'detached' })
+  const fit = await painted()
+  assert.ok(Math.abs(fit.sx - 1) < 0.01 && Math.abs(fit.sy - 1) < 0.01, JSON.stringify(fit))
   await btn(phone, '全屏').tap()
   await phone.waitForFunction(() => document.fullscreenElement === document.querySelector('.player'))
-  await btn(phone, '铺满屏幕').tap()
-  assert.equal(await video.evaluate(v => getComputedStyle(v).objectFit), 'cover')
+  await btn(phone, '画面比例').tap()
+  await menuReady(phone)
+  await shot(phone, 'aspect-menu')
+  await phone.locator('.menu-choice').filter({ hasText: '裁剪铺满' }).tap()
+  await phone.locator('.menu-scrim').waitFor({ state: 'detached' })
+  const covered = await painted()
+  assert.ok(Math.abs(covered.sx - covered.sy) < 0.01 && covered.width >= covered.w && covered.height >= covered.h, JSON.stringify(covered))
   await shot(phone, 'fullscreen-fill')
-  await btn(phone, '显示完整画面').tap()
   await btn(phone, '字幕').tap()
   await menuReady(phone)
   await btn(phone, '大').tap()
@@ -93,7 +132,50 @@ async function testPlayerControls({ phone, btn, shot }) {
   await phone.locator('.live-caption.caption-large').waitFor()
   await btn(phone, '退出全屏').tap()
   await phone.waitForFunction(() => !document.fullscreenElement)
-  assert.equal(await video.evaluate(v => getComputedStyle(v).objectFit), 'contain')
+  const keptCover = await painted()
+  assert.ok(keptCover.width >= keptCover.w && keptCover.height >= keptCover.h, JSON.stringify(keptCover))
+  // Simulate iPhone Safari where Element.requestFullscreen is unavailable:
+  // tapping 全屏 must enter rotated CSS web fullscreen with zero black bars instead of webkitEnterFullscreen.
+  await phone.evaluate(() => {
+    window._nativeFullCalls = 0
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => false })
+    Object.defineProperty(document, 'webkitFullscreenEnabled', { configurable: true, get: () => false })
+    document.querySelector('video').webkitEnterFullscreen = () => { window._nativeFullCalls++ }
+  })
+  await btn(phone, '全屏').tap()
+  await phone.locator('.player.fullscreen.web-fullscreen.rotated').waitFor()
+  assert.equal(await phone.evaluate(() => window._nativeFullCalls), 0)
+  await phone.waitForFunction(() => {
+    const s = document.querySelector('.player-stage')
+    return s && s.clientWidth > s.clientHeight
+  })
+  const iosCover = await painted()
+  assert.ok(iosCover.w > iosCover.h && Math.abs(iosCover.sx - iosCover.sy) < 0.01 &&
+    iosCover.width >= iosCover.w && iosCover.height >= iosCover.h, JSON.stringify(iosCover))
+  await shot(phone, 'ios-fullscreen-cover')
+  await btn(phone, '画面比例').tap()
+  await menuReady(phone)
+  await phone.getByText('系统原生全屏').waitFor()
+  await phone.locator('.menu-choice').filter({ hasText: '拉伸铺满' }).tap()
+  await phone.locator('.menu-scrim').waitFor({ state: 'detached' })
+  const iosStretch = await painted()
+  assert.ok(iosStretch.width >= iosStretch.w && iosStretch.height >= iosStretch.h &&
+    Math.abs(iosStretch.width - iosStretch.w) <= 3 && Math.abs(iosStretch.height - iosStretch.h) <= 3, JSON.stringify(iosStretch))
+  await btn(phone, '切换竖屏').tap()
+  await phone.locator('.player.fullscreen.web-fullscreen:not(.rotated)').waitFor()
+  await btn(phone, '退出全屏').tap()
+  await phone.locator('.player:not(.fullscreen)').waitFor()
+  await phone.evaluate(() => {
+    delete document.fullscreenEnabled
+    delete document.webkitFullscreenEnabled
+    delete document.querySelector('video').webkitEnterFullscreen
+  })
+  await btn(phone, '画面比例').tap()
+  await menuReady(phone)
+  await phone.locator('.menu-choice').filter({ hasText: '自适应' }).tap()
+  await phone.locator('.menu-scrim').waitFor({ state: 'detached' })
+  const restored = await painted()
+  assert.ok(Math.abs(restored.sx - 1) < 0.01 && Math.abs(restored.sy - 1) < 0.01, JSON.stringify(restored))
   assert.equal(await video.evaluate(v => v.paused), true)
   // Exercise the WebKit event handlers independently of the standard Fullscreen API.
   await video.dispatchEvent('webkitbeginfullscreen')
@@ -149,7 +231,7 @@ async function testHEVC({ phone, btn, link, shot, audioOnly }) {
   assert.match(await phone.evaluate(() => window.hevcTypes[0]), /hvc1\.2\.4\.L/)
   await btn(phone, '画质').tap()
   await menuReady(phone)
-  await phone.getByText('优先直放 HEVC，必要时由主机解码').waitFor()
+  await phone.getByText('优先直放 HEVC，必要时转为 H.264').waitFor()
   await shot(phone, 'hevc-quality')
   await btn(phone, '关闭菜单').tap()
   await btn(phone, '全屏').tap()
@@ -188,9 +270,37 @@ async function testHEVC({ phone, btn, link, shot, audioOnly }) {
   assert.equal(await btn(phone, '解锁屏幕方向').count(), 0)
   await btn(phone, '退出全屏').tap()
   await btn(phone, '全屏').waitFor()
+  const hev1 = phone.url()
   await btn(phone, '返回').tap()
-  await phone.unroute('**/api/videos/*/stream')
   console.log('PASS HEVC Main 10, audio-only fallback, portrait/landscape, manual lock, late and rejected lock')
+
+  // Exercise iOS routing and the failure path, not an iPhone hardware decoder.
+  // Both original URLs deliberately return audio only, even though the host
+  // advertises a working H.264 encoder.
+  await phone.locator('video').waitFor({ state: 'detached' })
+  await phone.evaluate(() => Object.defineProperty(navigator, 'userAgent', {
+    configurable: true, value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 CriOS/150.0 Mobile/15E148 Safari/604.1',
+  }))
+  const attempts = []
+  const record = r => {
+    const path = new URL(r.url()).pathname
+    if (/\/(hvc1\.mp4|stream|hls\/.*)$/.test(path)) attempts.push(path.split('/').pop())
+  }
+  phone.on('request', record)
+  await phone.route('**/api/videos/*/hvc1.mp4', route => route.fulfill({ path: audioOnly, contentType: 'video/mp4' }))
+  await phone.goto(hev1)
+  await phone.getByText(/未进行转码/).waitFor()
+  assert.deepEqual([...new Set(attempts)], ['hvc1.mp4', 'stream'])
+  await btn(phone, '切换画质').tap()
+  await menuReady(phone)
+  assert.match(await phone.locator('.menu-choice.selected').innerText(), /原画/)
+  await btn(phone, '关闭菜单').tap()
+  phone.off('request', record)
+  await phone.unroute('**/api/videos/*/hvc1.mp4')
+  await phone.unroute('**/api/videos/*/stream')
+  await phone.evaluate(() => { delete navigator.userAgent })
+  await btn(phone.locator('.player-top'), '返回').tap()
+  console.log('PASS simulated iOS Chrome prefers hvc1 and never requests HLS on original playback failure')
 }
 
 export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, url }) {
@@ -344,8 +454,12 @@ export async function testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, 
   await ready()
   assert.match(await phone.locator('.player-top .badge').innerText(), /720P/)
   await btn(phone, '返回').tap()
+  await phone.emulateMedia({ reducedMotion: 'reduce' })
   await btn(phone, '随机播放').tap()
   await phone.waitForFunction(() => document.querySelector('video')?.currentTime > .1)
+  assert.equal(await phone.evaluate(() => document.getAnimations().some(a =>
+    ['player-controls-in', 'player-enter', 'cover-reveal'].includes(a.animationName))), false)
+  await phone.emulateMedia({ reducedMotion: 'no-preference' })
   await btn(phone, '播放列表').tap()
   assert.equal(await btn(phone, '随机').getAttribute('aria-pressed'), 'true')
   assert.equal(await phone.locator('.menu-choice').count(), 2)

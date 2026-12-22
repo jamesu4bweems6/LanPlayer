@@ -173,6 +173,15 @@
 .switch:disabled { opacity: .6 }
 .admin-page .grow { overflow-wrap: anywhere }
 .admin-page .setting-row small { margin-top: 4px }
+.external-field { display: grid; gap: 8px; padding: 18px 0 0; font-size: 14px }
+.external-field label { font-weight: 500 }
+.external-field textarea { border-radius: 10px; border: 1px solid #ffffff1c; background: #111311; padding: 10px 12px; width: 100%; resize: vertical; font: inherit; line-height: 1.6; color: var(--text); min-height: 84px }
+.external-field textarea:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px #64c45a1f }
+.external-field textarea:disabled { opacity: .6 }
+.external-note { margin-top: 14px; padding: 11px 14px; border-radius: 10px; background: #ffd36b14; border: 1px solid #ffd36b30; color: #f6d88b; font-size: 13px; line-height: 1.6 }
+.external-preview { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line) }
+.external-preview .lan-address { margin-top: 0 }
+.copy-row { margin: 8px 0 10px; flex-wrap: wrap }
 @media (max-width: 760px) {
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
   .stat { grid-template-columns: auto; padding: 14px; overflow-wrap: anywhere }
@@ -187,5 +196,7 @@
   .lan-address { flex-direction: column; text-align: center }
   .lan-address .grow { width: 100% }
   .lan-address select, .lan-address a { margin: 8px auto }
+  .copy-row { justify-content: center }
+  .external-field textarea { font-size: 16px }
   .account-panel { gap: 10px }
 }

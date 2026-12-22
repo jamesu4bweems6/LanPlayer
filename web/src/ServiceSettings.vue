@@ -1,13 +1,45 @@
 <script setup>
-import { ref } from 'vue'
-import { Server, HardDrive, Monitor, RefreshCw, Trash2, Check } from '@lucide/vue'
+import { ref, watch } from 'vue'
+import { Server, HardDrive, Monitor, RefreshCw, Trash2, Check, Globe, Copy } from '@lucide/vue'
 import { api, ask, notify, size, app, encoderName, hevcDecoderName } from './state'
 
 const props = defineProps({ overview: Object, status: Object })
 const emit = defineEmits(['reload'])
-const form = ref({ ...props.overview.config })
+const form = ref({
+  port: props.overview.config.port,
+  enabled: props.overview.config.enabled,
+  encoder: props.overview.config.encoder,
+  hevcDecoder: props.overview.config.hevcDecoder,
+  parallel: props.overview.config.parallel,
+  loginRequired: props.overview.config.loginRequired,
+})
+const externalEnabled = ref(!!props.overview.config.externalEnabled)
+const externalText = ref((props.overview.config.externalUrls || []).join('\n'))
+const externalLinks = ref([])
+const selectedExternal = ref(0)
 const busy = ref(false)
 const error = ref('')
+const externalBusy = ref(false)
+const externalError = ref('')
+async function loadExternalLinks(enabled = props.overview.config.externalEnabled) {
+  if (!enabled) {
+    externalLinks.value = []
+    selectedExternal.value = 0
+    return
+  }
+  try {
+    const all = await api('admin/links')
+    externalLinks.value = all.filter(item => item.kind === 'external')
+    if (selectedExternal.value >= externalLinks.value.length) selectedExternal.value = 0
+  } catch {
+    externalLinks.value = []
+  }
+}
+watch(
+  () => `${props.overview.config.externalEnabled}:${(props.overview.config.externalUrls || []).join('\n')}`,
+  () => { loadExternalLinks(props.overview.config.externalEnabled) },
+  { immediate: true },
+)
 async function perform(fn) {
   busy.value = true
   error.value = ''
@@ -25,10 +57,75 @@ function changeStartup(e) {
 }
 function save() {
   perform(async () => {
-    form.value = await api('admin/config', 'PUT', form.value)
-    app.loginRequired = form.value.loginRequired
+    const saved = await api('admin/config', 'PUT', {
+      port: form.value.port,
+      enabled: form.value.enabled,
+      encoder: form.value.encoder,
+      hevcDecoder: form.value.hevcDecoder,
+      parallel: form.value.parallel,
+      loginRequired: form.value.loginRequired,
+    })
+    form.value = {
+      port: saved.port,
+      enabled: saved.enabled,
+      encoder: saved.encoder,
+      hevcDecoder: saved.hevcDecoder,
+      parallel: saved.parallel,
+      loginRequired: saved.loginRequired,
+    }
+    app.loginRequired = saved.loginRequired
     notify('服务设置已保存')
   })
+}
+function parseLines(text) {
+  return text.split(/\r?\n/).map(s => s.trim()).filter(Boolean)
+}
+async function commitExternal(enabled, urls) {
+  externalBusy.value = true
+  externalError.value = ''
+  try {
+    const saved = await api('admin/config', 'PUT', { externalEnabled: enabled, externalUrls: urls })
+    externalEnabled.value = !!saved.externalEnabled
+    externalText.value = (saved.externalUrls || []).join('\n')
+    emit('reload')
+    await loadExternalLinks(saved.externalEnabled)
+    notify(saved.externalEnabled ? '外部网址访问已开启' : '外部网址访问已关闭')
+  } catch (e) {
+    externalError.value = e.message
+  } finally {
+    externalBusy.value = false
+  }
+}
+function saveExternal() {
+  const urls = parseLines(externalText.value)
+  const enabled = externalEnabled.value
+  const currentSaved = props.overview.config.externalUrls || []
+  const onCurrentExternal = props.overview.config.externalEnabled && currentSaved.some(u => u.toLowerCase() === location.origin.toLowerCase())
+  const willDisconnect = onCurrentExternal && (!enabled || !urls.some(u => u.replace(/\/+$/, '').toLowerCase() === location.origin.toLowerCase()))
+  if (willDisconnect) {
+    ask('断开当前外部连接', '你当前正通过外部网址访问管理后台。保存后当前地址将无法继续访问，需在主机或局域网内重新配置。', () => commitExternal(enabled, urls), '继续保存')
+    return
+  }
+  commitExternal(enabled, urls)
+}
+async function copyUrl(url) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+    } else {
+      const input = document.createElement('textarea')
+      input.value = url
+      input.style.position = 'fixed'
+      input.style.opacity = '0'
+      document.body.appendChild(input)
+      input.select()
+      document.execCommand('copy')
+      input.remove()
+    }
+    notify('已复制访问地址')
+  } catch {
+    notify('复制失败，请手动复制地址')
+  }
 }
 function clear(covers) {
   const action = async () => {
@@ -40,11 +137,14 @@ function clear(covers) {
   else perform(action)
 }
 function restart() {
-  ask('重启服务', '当前播放将中断。服务启动后，局域网设备可使用新地址重新连接。', async () => {
+  ask('重启服务', '当前播放将中断。服务启动后，局域网和外部设备可重新连接。', async () => {
     const result = await api('admin/restart', 'POST')
     notify('服务正在重新启动')
+    const currentPort = location.port || (location.protocol === 'https:' ? '443' : '80')
+    const portChanged = String(result.port) !== props.overview.port
+    const directHTTP = location.protocol === 'http:' && currentPort === props.overview.port
     const next = 'http://' + location.hostname + ':' + result.port + '/#admin?tab=service'
-    setTimeout(() => { if (String(result.port) === location.port) location.reload(); else location.href = next }, 2300)
+    setTimeout(() => { if (portChanged && directHTTP) location.href = next; else location.reload() }, 2300)
   }, '重启')
 }
 </script>
@@ -93,6 +193,45 @@ function restart() {
         <button class="btn primary" :disabled="busy"><Check /> 保存设置</button>
         <button class="btn" type="button" :disabled="busy" @click="restart"><RefreshCw /> 重启服务</button>
         <small v-if="String(overview.config.port) !== overview.port">重启后端口为 {{ overview.config.port }}</small>
+      </div>
+    </form>
+    <form class="panel" @submit.prevent="saveExternal">
+      <h2 class="flex"><Globe /> 外部网址访问</h2>
+      <div class="setting-row">
+        <div>
+          <b>允许通过外部网址访问</b>
+          <small>适配反向代理、Cloudflare Tunnel、frp 或端口转发，保存后立即生效，无需重启</small>
+        </div>
+        <input v-model="externalEnabled" type="checkbox" class="switch" aria-label="允许通过外部网址访问" :disabled="externalBusy">
+      </div>
+      <div class="external-field">
+        <label for="external-urls">外部访问网址</label>
+        <textarea id="external-urls" v-model="externalText" rows="3" spellcheck="false" autocomplete="off"
+                  :disabled="externalBusy" placeholder="例如 https://video.example.com&#10;支持多个地址，每行一个"></textarea>
+        <small>请填写带 http:// 或 https:// 的站点根地址（不含路径）。通过反向代理访问时，建议保留 Host、X-Forwarded-Proto 和 X-Forwarded-For 请求头。</small>
+      </div>
+      <p v-if="externalEnabled && !overview.config.loginRequired" class="external-note">
+        提示：当前未开启「要求用户登录」，访客也可通过外部网址观看未设置 PIN 的媒体库。
+      </p>
+      <p v-if="externalError" class="error">{{ externalError }}</p>
+      <div class="admin-actions flex">
+        <button class="btn primary" :disabled="externalBusy"><Check /> 保存外部访问</button>
+      </div>
+      <div v-if="externalLinks.length" class="external-preview">
+        <div class="lan-address flex">
+          <img :src="externalLinks[selectedExternal].qr" alt="外部网址访问二维码" width="124" height="124">
+          <div class="grow">
+            <p>已生效的外部访问地址</p>
+            <select v-if="externalLinks.length > 1" v-model="selectedExternal" aria-label="外部访问地址">
+              <option v-for="(link, i) in externalLinks" :key="link.url" :value="i">{{ link.url }}</option>
+            </select>
+            <a v-else :href="externalLinks[selectedExternal].url" target="_blank" rel="noopener noreferrer">{{ externalLinks[selectedExternal].url }}</a>
+            <div class="copy-row flex">
+              <button type="button" class="btn small" @click="copyUrl(externalLinks[selectedExternal].url)"><Copy /> 复制地址</button>
+            </div>
+            <small>{{ app.loginRequired ? '打开后请使用账户登录。' : '访客可以观看未设置 PIN 的媒体库。' }}</small>
+          </div>
+        </div>
       </div>
     </form>
     <section class="panel">

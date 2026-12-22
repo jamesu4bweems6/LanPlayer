@@ -39,6 +39,63 @@ function observe(page) {
   page.on('pageerror', e => { console.error(e); errors.push(e) })
   page.on('console', msg => { if (msg.type() === 'error') console.error(msg.text()) })
 }
+async function checkPlayerEntry(page, launch) {
+  await page.evaluate(() => {
+    window.entryEffects = []
+    document.addEventListener('animationstart', function record(e) {
+      if (['cover-reveal', 'player-enter'].includes(e.animationName)) window.entryEffects.push(e.animationName)
+      if (e.animationName === 'player-enter') document.removeEventListener('animationstart', record)
+    })
+  })
+  await launch()
+  await page.waitForFunction(() => window.entryEffects.includes('player-enter'))
+  if (await page.evaluate(() => !!document.startViewTransition)) {
+    assert.ok(await page.evaluate(() => window.entryEffects.includes('cover-reveal')))
+  }
+  await page.locator('.player-opening-cover').waitFor({ state: 'detached' })
+  await page.locator('video').waitFor()
+}
+async function checkPlayerReturn(page, close, cover) {
+  const animated = await page.evaluate(() => {
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+    window.landing = null
+    document.addEventListener('animationstart', function record(e) {
+      if (e.animationName !== 'frame-return') return
+      document.removeEventListener('animationstart', record)
+      window.landing = document.querySelector('.player-return-target').getBoundingClientRect().toJSON()
+    })
+    return true
+  })
+  await close()
+  await cover.waitFor()
+  if (!animated) return
+  await page.waitForFunction(() => window.landing)
+  const box = await cover.boundingBox()
+  const landing = await page.evaluate(() => window.landing)
+  for (const [axis, size] of [['x', 'width'], ['y', 'height']]) {
+    assert.ok(Math.abs(landing[axis] + landing[size] / 2 - box[axis] - box[size] / 2) < 2, 'incorrect landing ' + axis)
+  }
+  await page.locator('.player-return-target').waitFor({ state: 'detached' })
+}
+async function checkScrolledReturn(phone) {
+  await phone.setViewportSize({ width: 390, height: 490 })
+  await link(phone, '首页').tap()
+  const card = phone.locator('.frame').filter({ has: phone.locator('a.play-now[aria-label="播放 纪念日"]') })
+  await card.waitFor()
+  await card.evaluate(el => el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' }))
+  await phone.waitForFunction(() => document.querySelector('a.play-now[aria-label="播放 纪念日"]')
+    ?.closest('.frame').querySelector('img')?.naturalWidth &&
+    !document.getAnimations().some(a => a.animationName === 'row-in' && a.playState !== 'finished'))
+  const offsets = () => card.evaluate(el => [scrollY, el.closest('.rail').scrollLeft])
+  const before = await offsets()
+  assert.ok(before.every(n => n > 0))
+  await checkPlayerEntry(phone, () => card.locator('a.play-now').press('Enter'))
+  await phone.waitForFunction(() => document.querySelector('video')?.readyState >= 2)
+  await checkPlayerReturn(phone, () => phone.keyboard.press('Escape'), card.locator('img'))
+  assert.deepEqual(await offsets(), before)
+  await phone.setViewportSize({ width: 390, height: 844 })
+  console.log('PASS return to a horizontally and vertically scrolled cover via Escape')
+}
 try {
   const url = await new Promise((resolve, reject) => {
     let out = ''
@@ -105,14 +162,14 @@ try {
   await link(phone, '首页').tap()
   await phone.locator('.lib-tile').tap()
   await link(phone, '文件夹').tap()
-  await phone.locator('.directories a').first().tap()
-  await phone.locator('.directories a').first().tap()
-  await phone.locator('.media-link').first().tap()
+  await phone.locator('.directories a').filter({ hasText: '旅行' }).tap()
+  await phone.locator('.directories a').filter({ hasText: '夏季' }).tap()
+  await phone.locator('.media-link[aria-label="海边日记 01"]').tap()
   await link(phone, '播放').waitFor()
+  await phone.waitForFunction(() => document.querySelector('.backdrop img')?.naturalWidth > 0)
   await shot(phone, 'detail')
   console.log('PASS mobile login, nested folders and details')
-  await link(phone, '播放').tap()
-  await phone.locator('video').waitFor()
+  await checkPlayerEntry(phone, () => link(phone, '播放').tap())
   // Give metadata-driven autoplay a chance to resolve before testing the tap fallback.
   await phone.waitForFunction(() => document.querySelector('video')?.readyState >= 2)
   const playing = await phone.waitForFunction(() => !document.querySelector('video')?.paused, null, { timeout: 1800 })
@@ -124,17 +181,23 @@ try {
   await phone.touchscreen.tap(seek.x + .56 * seek.width, seek.y + seek.height / 2)
   await phone.waitForFunction(() => document.querySelector('video')?.currentTime > 11)
   await shot(phone, 'player')
-  await btn(phone, '返回').tap()
+  await checkPlayerReturn(phone, () => btn(phone, '返回').tap(), phone.locator('.backdrop img'))
   await phone.getByText(/继续播放 00:/).waitFor()
   await link(phone, '首页').tap()
   await phone.getByText('继续观看', { exact: true }).waitFor()
   await shot(phone, 'phone-home')
   await pc.bringToFront()
   await pc.getByText('继续观看', { exact: true }).waitFor({ timeout: 18000 })
+  await pc.waitForFunction(() => document.querySelector('.media-link[href^="#play/"] img')?.naturalWidth > 0)
   await shot(pc, 'home')
-  await pc.locator('.media-row').filter({ hasText: '继续观看' }).locator('.media-link').first().click()
-  await pc.waitForFunction(() => document.querySelector('video')?.currentTime > 11)
-  await btn(pc, '返回').click()
+  await checkPlayerEntry(pc, () => pc.locator('.media-row').filter({ hasText: '继续观看' }).locator('.media-link').first().click())
+  console.log('PASS phone detail and desktop resume cover transitions')
+  await pc.waitForFunction(() => {
+    const video = document.querySelector('video')
+    return video?.currentTime > 11 && video.readyState >= 2
+  })
+  await checkPlayerReturn(pc, () => pc.goBack(), pc.locator('.media-link[href^="#play/"] img').first())
+  console.log('PASS return from player to detail and original resume card via button and browser back')
   console.log('PASS direct H.264/AAC playback, seeking and shared resume')
   await link(phone, '搜索').tap()
   await phone.getByPlaceholder('搜索视频或文件夹').fill('海边')
@@ -145,6 +208,7 @@ try {
   await btn(phone, '移除').tap()
   await phone.getByText('还没有观看记录').waitFor()
   await testPlayback({ phone, pc, media, ffmpeg, btn, link, shot, url })
+  await checkScrolledReturn(phone)
   await link(pc, '设置').click()
   await pc.locator('.admin-entry').click()
   await btn(pc, '会话').click()
@@ -204,7 +268,33 @@ try {
   await fillCredentials(phone, 'member')
   await btn(phone, '登录').tap()
   await phone.locator('.lib-tile').waitFor()
-  console.log('PASS admin session revocation, member registration and permissions, logout and optional login')
+  const extToggle = pc.getByRole('checkbox', { name: '允许通过外部网址访问' })
+  const extInput = pc.getByLabel('外部访问网址', { exact: true })
+  assert.ok(!(await extToggle.isChecked()))
+  await extToggle.setChecked(true)
+  await btn(pc, '保存外部访问').click()
+  await pc.getByText('请至少填写一个外部访问网址').waitFor()
+  await extInput.fill('https://Video.Example.COM/\nhttp://home.ddns.net:18098')
+  const savedExternal = pc.waitForResponse(r => r.url().endsWith('/api/admin/config'))
+  await btn(pc, '保存外部访问').click()
+  const extConfig = await (await savedExternal).json()
+  assert.equal(extConfig.externalEnabled, true)
+  assert.deepEqual(extConfig.externalUrls, ['https://video.example.com', 'http://home.ddns.net:18098'])
+  await pc.locator('.external-preview img[alt="外部网址访问二维码"]').waitFor()
+  assert.equal(await pc.getByLabel('外部访问地址', { exact: true }).locator('option').count(), 2)
+  await shot(pc, 'external-settings')
+  await link(pc, '设置').click()
+  await pc.getByRole('heading', { name: '外部网址访问' }).waitFor()
+  await pc.locator('img[alt="外部网址访问二维码"]').waitFor()
+  await pc.locator('.admin-entry').click()
+  await btn(pc, '服务').click()
+  await pc.getByRole('checkbox', { name: '允许通过外部网址访问' }).setChecked(false)
+  const disabledExternal = pc.waitForResponse(r => r.url().endsWith('/api/admin/config'))
+  await btn(pc, '保存外部访问').click()
+  assert.equal((await (await disabledExternal).json()).externalEnabled, false)
+  await pc.locator('.external-preview').waitFor({ state: 'hidden' })
+  assert.equal(await pc.getByLabel('外部访问网址', { exact: true }).inputValue(), 'https://video.example.com\nhttp://home.ddns.net:18098')
+  console.log('PASS admin session revocation, member registration and permissions, logout, optional login and external URL settings')
   await link(pc, '设置').click()
   await btn(pc, '移除媒体库').click()
   await btn(pc, '移除').click()

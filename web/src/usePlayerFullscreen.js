@@ -1,15 +1,22 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
-// Keep the wrapper (including our controls and captions) in fullscreen whenever possible.
-// A native video presentation has its own controls and needs a visible text track.
+// Keep the wrapper (including our controls, aspect/fill scaling, and captions)
+// in fullscreen whenever possible. On iPhone, where Element.requestFullscreen is
+// unavailable, use a CSS web-fullscreen (auto-rotating landscape videos when
+// held portrait) so custom cover/stretch/zoom modes work without black bars,
+// while still exposing native webkitEnterFullscreen as an explicit option.
 export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) {
   const fullscreen = ref(false)
-  const fill = ref(false)
+  const webFullscreen = ref(false)
+  const rotated = ref(false)
+  const canRotate = ref(false)
+  const canNative = ref(false)
   const orientation = window.screen.orientation
   const canLock = ref(typeof orientation?.lock === 'function' && typeof orientation.unlock === 'function')
   const locked = ref(false)
   const locking = ref(false)
   let automatic = true
+  let manualRotate = null
   let target = ''
   let requestId = 0
   let native = false
@@ -17,6 +24,19 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
   let pending = false
   const element = () => document.fullscreenElement || document.webkitFullscreenElement
 
+  function supportsElementFullscreen() {
+    const root = screen.value
+    if (!root) return false
+    if (typeof root.requestFullscreen === 'function' && document.fullscreenEnabled !== false) return true
+    if (typeof root.webkitRequestFullscreen === 'function' && document.webkitFullscreenEnabled !== false) return true
+    return false
+  }
+  function refreshCapabilities() {
+    const el = player.value
+    canNative.value = !supportsElementFullscreen() &&
+      typeof el?.webkitEnterFullscreen === 'function' &&
+      el.webkitSupportsFullscreen !== false
+  }
   function release() {
     try { orientation.unlock() } catch { /* The browser may already have released the lock. */ }
   }
@@ -30,7 +50,7 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
     return matchMedia('(orientation: landscape)').matches ? 'landscape' : 'portrait'
   }
   async function lock(direction) {
-    if (disposed || native || !fullscreen.value || !canLock.value || target === direction) return
+    if (disposed || native || webFullscreen.value || !fullscreen.value || !canLock.value || target === direction) return
     const id = ++requestId
     target = direction
     locking.value = true
@@ -55,13 +75,47 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
       if (id === requestId) locking.value = false
     }
   }
+  function updateWebRotation() {
+    if (!webFullscreen.value || native) {
+      rotated.value = false
+      canRotate.value = false
+      return
+    }
+    const portraitViewport = window.innerHeight > window.innerWidth
+    canRotate.value = portraitViewport
+    if (!portraitViewport) {
+      rotated.value = false
+      return
+    }
+    if (manualRotate !== null) {
+      rotated.value = manualRotate
+      return
+    }
+    const video = player.value
+    if (video?.videoWidth && video.videoHeight) {
+      rotated.value = video.videoWidth > video.videoHeight
+    } else {
+      rotated.value = true
+    }
+  }
   function orient() {
+    if (webFullscreen.value) {
+      updateWebRotation()
+      return
+    }
     const video = player.value
     if (!automatic || !video?.videoWidth || !video.videoHeight) return
     const { videoWidth: w, videoHeight: h } = video
     lock(w === h ? currentDirection() : w > h ? 'landscape' : 'portrait')
   }
   function toggleOrientation() {
+    if (webFullscreen.value) {
+      manualRotate = !rotated.value
+      updateWebRotation()
+      flash(rotated.value ? '已切换横屏' : '已切换竖屏')
+      wake()
+      return
+    }
     automatic = false
     if (locked.value) {
       unlock()
@@ -72,12 +126,20 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
 
   function changed() {
     if (disposed) return
-    fullscreen.value = native || element() === screen.value
-    if (!fullscreen.value) fill.value = false
-    if (!fullscreen.value || native) {
+    refreshCapabilities()
+    const elFull = element() === screen.value
+    if (elFull || native) webFullscreen.value = false
+    fullscreen.value = native || webFullscreen.value || elFull
+    if (!fullscreen.value) {
+      manualRotate = null
+      rotated.value = false
+      canRotate.value = false
+    }
+    if (!fullscreen.value || native || webFullscreen.value) {
       automatic = true
       unlock()
     } else orient()
+    if (webFullscreen.value) updateWebRotation()
     wake()
   }
   function nativeChanged(active) {
@@ -90,6 +152,12 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
   function endNative() { nativeChanged(false) }
   async function exit() {
     const el = player.value
+    if (webFullscreen.value) {
+      webFullscreen.value = false
+      manualRotate = null
+      changed()
+      return
+    }
     if (native || el?.webkitDisplayingFullscreen) {
       el?.webkitExitFullscreen?.()
     } else if (element() === screen.value) {
@@ -98,18 +166,40 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
     }
     changed()
   }
+  function enterWebFullscreen() {
+    webFullscreen.value = true
+    manualRotate = null
+    changed()
+    try { window.scrollTo(0, 1) } catch { /* Ignore scroll restrictions. */ }
+  }
+  function enterNative() {
+    const el = player.value
+    if (!el?.webkitEnterFullscreen || el.webkitSupportsFullscreen === false) {
+      flash('当前浏览器不支持系统原生全屏')
+      return
+    }
+    if (webFullscreen.value) {
+      webFullscreen.value = false
+      manualRotate = null
+      changed()
+    }
+    try {
+      el.webkitEnterFullscreen()
+    } catch {
+      flash('无法启动系统原生全屏')
+    }
+  }
   async function full() {
     if (pending || disposed) return
     pending = true
     try {
-      const el = player.value
       if (fullscreen.value) {
         await exit()
         return
       }
       const root = screen.value
-      const request = root.requestFullscreen || root.webkitRequestFullscreen
-      if (request && (root.requestFullscreen ? document.fullscreenEnabled !== false : document.webkitFullscreenEnabled !== false)) {
+      if (supportsElementFullscreen()) {
+        const request = root.requestFullscreen || root.webkitRequestFullscreen
         try {
           if (root.requestFullscreen) await request.call(root, { navigationUI: 'hide' })
           else await request.call(root)
@@ -118,32 +208,27 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
             await leave?.call(document)
           } else changed()
           return
-        } catch (error) {
-          if (!el.webkitEnterFullscreen) throw error
+        } catch {
+          // Fall back to CSS web fullscreen if the browser rejects Fullscreen API.
         }
       }
-      if (el.webkitEnterFullscreen && el.webkitSupportsFullscreen !== false) el.webkitEnterFullscreen()
-      else throw new Error('Fullscreen unavailable')
-    } catch {
-      if (!disposed) flash('无法切换全屏，请尝试横屏观看')
+      enterWebFullscreen()
     } finally {
       pending = false
       if (!disposed) wake()
     }
   }
-  function toggleFit() {
-    fill.value = !fill.value
-    flash(fill.value ? '已铺满屏幕，边缘可能被裁切' : '已显示完整画面')
-    wake()
-  }
 
   onMounted(() => {
+    refreshCapabilities()
     document.addEventListener('fullscreenchange', changed)
     document.addEventListener('webkitfullscreenchange', changed)
     player.value.addEventListener('webkitbeginfullscreen', beginNative)
     player.value.addEventListener('webkitendfullscreen', endNative)
     player.value.addEventListener('loadedmetadata', orient)
     player.value.addEventListener('resize', orient)
+    window.addEventListener('resize', updateWebRotation)
+    window.addEventListener('orientationchange', updateWebRotation)
     window.addEventListener('pagehide', unlock)
     window.addEventListener('pageshow', changed)
   })
@@ -155,10 +240,15 @@ export function usePlayerFullscreen({ screen, player, setNative, wake, flash }) 
     player.value.removeEventListener('webkitendfullscreen', endNative)
     player.value.removeEventListener('loadedmetadata', orient)
     player.value.removeEventListener('resize', orient)
+    window.removeEventListener('resize', updateWebRotation)
+    window.removeEventListener('orientationchange', updateWebRotation)
     window.removeEventListener('pagehide', unlock)
     window.removeEventListener('pageshow', changed)
     unlock()
-    if (fullscreen.value) exit().catch(() => {})
+    if (fullscreen.value && !webFullscreen.value) exit().catch(() => {})
   })
-  return { fullscreen, fill, full, toggleFit, canLock, locked, locking, toggleOrientation }
+  return {
+    fullscreen, webFullscreen, rotated, canRotate, canNative,
+    full, enterNative, canLock, locked, locking, toggleOrientation,
+  }
 }

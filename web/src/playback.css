@@ -1,4 +1,4 @@
-/* Keep the original frame uncropped. Only the explicit fullscreen fit toggle changes it. */
+/* Keep the original frame uncropped by default. Display aspect/fill/zoom modes adjust presentation. */
 html:has(.player), body:has(.player) { overflow: hidden; overscroll-behavior: none }
 .player {
   --accent: #78de86;
@@ -25,6 +25,18 @@ html:has(.player), body:has(.player) { overflow: hidden; overscroll-behavior: no
 }
 .player:fullscreen { width: 100%; height: 100%; background: #000 }
 .player:-webkit-full-screen { width: 100%; height: 100%; background: #000 }
+.player-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  overflow: clip;
+  clip-path: inset(0);
+  touch-action: none;
+  -webkit-touch-callout: none;
+  cursor: pointer;
+}
 .player video {
   position: absolute;
   inset: 0;
@@ -34,10 +46,13 @@ html:has(.player), body:has(.player) { overflow: hidden; overscroll-behavior: no
   touch-action: none;
   -webkit-touch-callout: none;
   cursor: pointer;
+  transform-origin: center center;
 }
-.player.fullscreen.fill video { object-fit: cover }
+.player.video-scaled video:not(.returning) {
+  transform: scale(var(--video-sx, 1), var(--video-sy, 1));
+}
 .player video::cue { font-family: system-ui, sans-serif; color: white; background: #0009 }
-.player.hidden video { cursor: none }
+.player.hidden .player-stage, .player.hidden video { cursor: none }
 .player-ambient { display: none }
 .player .spin { position: relative; color: var(--accent); pointer-events: none }
 .player button {
@@ -478,3 +493,70 @@ html:has(.player), body:has(.player) { overflow: hidden; overscroll-behavior: no
   .control-row { justify-content: space-between }
   .preview { bottom: calc(100% + 18px) }
 }
+/* Rotated CSS landscape fullscreen for iPhone (where Element.requestFullscreen is unavailable). */
+.player.rotated {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  height: 100dvw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  transform-origin: center center;
+  --gut: 18px;
+  --left: max(18px, calc(env(safe-area-inset-top) + 6px));
+  --right: max(18px, calc(env(safe-area-inset-bottom) + 6px));
+  --bottom: max(8px, env(safe-area-inset-left));
+  --shelf: 88px;
+}
+.player.rotated .player-ambient { opacity: 0 }
+.player.rotated .player-top {
+  gap: 10px;
+  padding-top: max(10px, env(safe-area-inset-right));
+  padding-bottom: 26px;
+}
+.player.rotated .player-title small { display: none }
+.player.rotated .player-top .badge {
+  display: inline-flex;
+  font-size: 12px;
+  padding: 4px 9px;
+  gap: 6px;
+}
+.player.rotated .play-center { gap: 25px }
+.player.rotated .play-center button { width: 46px; height: 46px }
+.player.rotated .play-center .toggle { width: 60px; height: 60px }
+.player.rotated .play-center button svg { width: 29px; height: 29px }
+.player.rotated .player-bottom {
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'seek seek' 'transport tools';
+  padding-top: 26px;
+  background: linear-gradient(to top, #000e, #0008 50%, transparent);
+}
+.player.rotated .transport { justify-content: flex-start; height: auto; gap: 10px }
+.player.rotated .transport:not(.queued) .progress-time { width: auto; justify-content: flex-start }
+.player.rotated .transport:not(.queued) .time-divider { display: inline }
+.player.rotated .skip-group { margin-right: 0; gap: 3px }
+.player.rotated .timeline { --tip-width: clamp(134px, 41vw, 175px); --thumb: 14px }
+.player.rotated .preview { bottom: calc(100% + 7px) }
+.player.rotated .control-row {
+  display: flex;
+  padding: 0;
+  gap: 2px;
+  margin-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.player.rotated .control-row button {
+  flex-direction: row;
+  padding: 0 10px;
+  min-height: 46px;
+  min-width: 44px;
+  gap: 7px;
+  border-radius: 12px;
+}
+.player.rotated .control-row button span { display: none }
+.player.rotated .control-row .expand-control { margin-left: 5px; background: #ffffff18 }

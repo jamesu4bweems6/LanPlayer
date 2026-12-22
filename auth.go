@@ -70,7 +70,7 @@ func (l lan) access(r *http.Request) (host, allowed bool) {
 	if port != l.port {
 		return false, false
 	}
-	if h == "127.0.0.1" || h == "localhost" {
+	if h == "127.0.0.1" || h == "localhost" || h == "::1" {
 		return ip.IsLoopback(), ip.IsLoopback()
 	}
 	p, ok := l.interfaces[h]
@@ -89,12 +89,16 @@ func (s *server) guard(m *http.ServeMux) http.Handler {
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
 		h.Set("Cache-Control", "private, no-store")
-		_, ok := s.network.access(r)
-		if !ok {
-			fail(w, 403, "请通过主机显示的本机地址或局域网地址访问")
+		acc := s.inspectRequest(r)
+		if !acc.allowed {
+			if acc.extEnabled {
+				fail(w, 403, "请通过本机地址、局域网地址或已配置的外部网址访问")
+			} else {
+				fail(w, 403, "请通过主机显示的本机地址或局域网地址访问")
+			}
 			return
 		}
-		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
+		if origin := r.Header.Get("Origin"); origin != "" && !s.allowOrigin(r, &acc, origin) {
 			fail(w, 403, "请求来源不正确")
 			return
 		}
@@ -102,6 +106,7 @@ func (s *server) guard(m *http.ServeMux) http.Handler {
 			fail(w, 403, "请求缺少验证标记")
 			return
 		}
+		r = withAccess(r, acc)
 		_, pattern := m.Handler(r)
 		_, route, _ := strings.Cut(pattern, " ")
 		if strings.HasPrefix(route, "/api/") {
@@ -123,7 +128,7 @@ func (s *server) guard(m *http.ServeMux) http.Handler {
 				}
 			}
 			if v.Device != 0 {
-				s.live.seen(v.Device, r.RemoteAddr)
+				s.live.seen(v.Device, acc.clientIP)
 			}
 			r = r.WithContext(context.WithValue(r.Context(), identityKey{}, v))
 		}
@@ -152,7 +157,7 @@ func (s *server) session(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	host, _ := s.network.access(r)
+	host := reqAccess(r).host
 	v := current(r)
 	required := s.config.get().LoginRequired
 	reply(w, map[string]any{"authorized": v.ID != 0 || !required, "authenticated": v.ID != 0, "loginRequired": required,
@@ -201,7 +206,10 @@ func (s *server) readCredentials(w http.ResponseWriter, r *http.Request) (creden
 		fail(w, 400, passwordHint)
 		return in, false
 	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ip := reqAccess(r).clientIP
+	if ip == "" {
+		ip, _, _ = net.SplitHostPort(r.RemoteAddr)
+	}
 	if !s.live.allowAuth(ip) {
 		fail(w, 429, "尝试次数过多，请一分钟后再试")
 		return in, false
@@ -230,7 +238,7 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	var id int64
 	if state.LocalSetup {
-		if host, _ := s.network.access(r); !host {
+		if !reqAccess(r).host {
 			fail(w, 403, "请先在主机上为原有账户设置管理员密码")
 			return
 		}
@@ -316,7 +324,7 @@ func (s *server) startSession(w http.ResponseWriter, r *http.Request, tx *sql.Tx
 	if old != 0 {
 		s.live.interrupt(0, old, 0)
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", Expires: exp, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", Expires: exp, HttpOnly: true, Secure: reqAccess(r).https, SameSite: http.SameSiteStrictMode})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -328,7 +336,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 		}
 		s.live.interrupt(0, id, 0)
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: reqAccess(r).https, SameSite: http.SameSiteStrictMode})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -344,13 +352,19 @@ type device struct {
 
 func (s *server) links(w http.ResponseWriter, r *http.Request) {
 	links := []map[string]string{}
-	for _, u := range s.network.urls() {
-		img, err := qrcode.Encode(u, qrcode.Medium, 240)
-		if err != nil {
-			fail(w, 500, "无法生成二维码")
-			return
+	add := func(kind string, urls []string) bool {
+		for _, u := range urls {
+			img, err := qrcode.Encode(u, qrcode.Medium, 240)
+			if err != nil {
+				fail(w, 500, "无法生成二维码")
+				return false
+			}
+			links = append(links, map[string]string{"url": u, "qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(img), "kind": kind})
 		}
-		links = append(links, map[string]string{"url": u, "qr": "data:image/png;base64," + base64.StdEncoding.EncodeToString(img)})
+		return true
+	}
+	if !add("lan", s.network.urls()) || !add("external", s.config.externalURLs()) {
+		return
 	}
 	reply(w, links)
 }

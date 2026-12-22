@@ -91,6 +91,111 @@ body::before {
 .route-enter-from { opacity: 0; transform: translateY(12px); filter: blur(4px); }
 .route-leave-to { opacity: 0; transform: translateY(-7px); filter: blur(3px); }
 .route-view { min-height: 30vh; }
+.player ~ .main { visibility: hidden; }
+
+/* The temporary cover lands at its natural aspect ratio. The live video
+   underneath stays at its final size, including during the first frame. */
+.player-opening-cover {
+  position: absolute;
+  width: min(100%, calc(100dvh * var(--cover-ratio)));
+  aspect-ratio: var(--cover-ratio);
+  object-fit: cover;
+  pointer-events: none;
+}
+/* Only the destination bounds participate. The real cover stays in its
+   original stacking context, behind badges, titles and backdrop gradients. */
+.player-return-target {
+  position: fixed;
+  pointer-events: none;
+  view-transition-name: return-frame;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .player-opening-cover { view-transition-name: play-cover; }
+  html:has(.player)::view-transition { pointer-events: none; }
+  html:has(.player)::view-transition-old(root) {
+    animation: catalog-exit .26s ease-out both;
+  }
+  html:has(.player)::view-transition-new(root) {
+    animation: player-enter .3s ease-out both;
+  }
+  /* Keep the full-sized video behind the moving cover until they line up. */
+  html:has(.player-opening-cover)::view-transition-new(root) {
+    animation: player-enter .11s .21s ease-out both;
+  }
+  ::view-transition-group(play-cover) {
+    z-index: 1;
+    animation-duration: .34s;
+    animation-timing-function: cubic-bezier(.18, .84, .24, 1);
+  }
+  ::view-transition-image-pair(play-cover) {
+    overflow: hidden;
+    background: #101110;
+    animation: cover-reveal .4s ease-in-out both;
+  }
+  /* A card or backdrop may crop the photo. Fit the uncropped image once. */
+  ::view-transition-old(play-cover) { display: none; }
+  ::view-transition-new(play-cover) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: cover-in .16s ease-out;
+  }
+  .player.simple-entry { animation: player-enter .3s ease-out; }
+  .player-top, .player-bottom {
+    animation: player-controls-in .34s .08s var(--ease-out) backwards;
+  }
+  .player-top { --entry-y: -12px; }
+  .player-bottom { --entry-y: 16px; }
+  .player video.returning {
+    view-transition-name: return-frame;
+    width: min(100%, calc(100dvh * var(--frame-ratio)));
+    height: auto;
+    aspect-ratio: var(--frame-ratio);
+    margin: auto;
+  }
+  html:has(.player-return-target)::view-transition { pointer-events: none; }
+  html:has(.player-return-target)::view-transition-old(root) {
+    animation: player-exit .15s ease-out both;
+  }
+  html:has(.player-return-target)::view-transition-new(root) {
+    animation: player-enter .25s .07s ease-out both;
+  }
+  ::view-transition-group(return-frame) {
+    z-index: 1;
+    animation-duration: .38s;
+    animation-timing-function: cubic-bezier(.28, .02, .16, 1);
+  }
+  ::view-transition-image-pair(return-frame) {
+    overflow: hidden;
+    animation: frame-return .42s ease-in-out both;
+  }
+  ::view-transition-new(return-frame) { display: none; }
+  ::view-transition-old(return-frame) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    animation: none;
+  }
+}
+@keyframes player-exit { to { opacity: 0; } }
+@keyframes frame-return {
+  from { border-radius: 0; }
+  66% { opacity: 1; border-radius: 10px; }
+  to { opacity: 0; border-radius: 10px; }
+}
+@keyframes catalog-exit {
+  to { opacity: 0; transform: scale(1.025); }
+}
+@keyframes player-enter { from { opacity: 0; } }
+@keyframes cover-in { from { opacity: .68; } }
+@keyframes cover-reveal {
+  from { border-radius: 12px; }
+  65% { opacity: 1; }
+  to { opacity: 0; border-radius: 0; }
+}
+@keyframes player-controls-in {
+  from { opacity: 0; transform: translateY(var(--entry-y)); }
+}
 
 .tab-enter-active, .tab-leave-active {
   transition: opacity .28s var(--ease-out), transform .28s var(--ease-out), filter .28s var(--ease-out);

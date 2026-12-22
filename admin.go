@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,22 +16,51 @@ import (
 )
 
 type preferences struct {
-	Port          int    `json:"port"`
-	Enabled       bool   `json:"enabled"`
-	Encoder       string `json:"encoder"`
-	HEVCDecoder   string `json:"hevcDecoder"`
-	Parallel      int    `json:"parallel"`
-	LoginRequired bool   `json:"loginRequired"`
+	Port            int      `json:"port"`
+	Enabled         bool     `json:"enabled"`
+	Encoder         string   `json:"encoder"`
+	HEVCDecoder     string   `json:"hevcDecoder"`
+	Parallel        int      `json:"parallel"`
+	LoginRequired   bool     `json:"loginRequired"`
+	ExternalEnabled bool     `json:"externalEnabled"`
+	ExternalURLs    []string `json:"externalUrls"`
 }
 type serviceConfig struct {
 	sync.RWMutex
-	value preferences
+	value    preferences
+	external []externalOrigin
 }
 
-func (c *serviceConfig) get() preferences { c.RLock(); defer c.RUnlock(); return c.value }
+func (c *serviceConfig) get() preferences {
+	c.RLock()
+	defer c.RUnlock()
+	opt := c.value
+	if opt.ExternalURLs == nil {
+		opt.ExternalURLs = []string{}
+	} else {
+		opt.ExternalURLs = slices.Clone(opt.ExternalURLs)
+	}
+	return opt
+}
+func (c *serviceConfig) externalSnapshot() (bool, []externalOrigin) {
+	c.RLock()
+	defer c.RUnlock()
+	if !c.value.ExternalEnabled || len(c.external) == 0 {
+		return false, nil
+	}
+	return true, c.external
+}
+func (c *serviceConfig) externalURLs() []string {
+	c.RLock()
+	defer c.RUnlock()
+	if !c.value.ExternalEnabled || len(c.value.ExternalURLs) == 0 {
+		return nil
+	}
+	return slices.Clone(c.value.ExternalURLs)
+}
 func (c *serviceConfig) load(s *server) {
 	port, _ := strconv.Atoi(s.network.port)
-	opt := preferences{Port: port, Enabled: true, Encoder: "auto", HEVCDecoder: "auto", Parallel: 2, LoginRequired: true}
+	opt := preferences{Port: port, Enabled: true, Encoder: "auto", HEVCDecoder: "auto", Parallel: 2, LoginRequired: true, ExternalURLs: []string{}}
 	var raw string
 	if s.db.QueryRow("SELECT value FROM settings WHERE key='service'").Scan(&raw) == nil {
 		saved := opt
@@ -41,12 +68,32 @@ func (c *serviceConfig) load(s *server) {
 			opt = saved
 		}
 	}
+	if _, normalized, err := parseExternalURLs(opt.ExternalURLs); err == nil {
+		opt.ExternalURLs = normalized
+		if len(normalized) == 0 {
+			opt.ExternalEnabled = false
+		}
+	} else {
+		opt.ExternalEnabled = false
+		opt.ExternalURLs = []string{}
+	}
 	c.set(s, opt)
 }
 func (c *serviceConfig) set(s *server, opt preferences) {
+	parsed, normalized, err := parseExternalURLs(opt.ExternalURLs)
+	if err != nil {
+		parsed = nil
+		normalized = []string{}
+		opt.ExternalEnabled = false
+	}
+	opt.ExternalURLs = normalized
+	if len(parsed) == 0 {
+		opt.ExternalEnabled = false
+	}
 	c.Lock()
 	defer c.Unlock()
 	c.value = opt
+	c.external = parsed
 	p := s.playback
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -94,8 +141,18 @@ func (s *server) configure(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "HEVC 解码器不可用，请选择自动")
 		return
 	}
+	_, normalized, err := parseExternalURLs(opt.ExternalURLs)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	opt.ExternalURLs = normalized
+	if opt.ExternalEnabled && len(opt.ExternalURLs) == 0 {
+		fail(w, 400, "请至少填写一个外部访问网址")
+		return
+	}
 	if strconv.Itoa(opt.Port) != s.network.port {
-		l, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", opt.Port))
+		l, err := listenTCP(opt.Port, s.desktop != nil && s.desktop.local)
 		if err != nil {
 			fail(w, 409, "此端口暂不可用，请更换端口")
 			return

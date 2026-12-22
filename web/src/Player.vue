@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import { ArrowLeft, Play, Pause, RotateCw, RotateCcw, Volume2, VolumeX, Maximize, Minimize, LoaderCircle, VideoOff, Captions, AudioLines, ListVideo, SkipForward, SkipBack, ChevronRight, Expand, Shrink, Lock, LockOpen } from '@lucide/vue'
+import { ArrowLeft, Play, Pause, RotateCw, RotateCcw, Volume2, VolumeX, Maximize, Minimize, LoaderCircle, VideoOff, Captions, AudioLines, ListVideo, SkipForward, SkipBack, ChevronRight, Lock, LockOpen, Ratio, RotateCwSquare } from '@lucide/vue'
 import { api, app, route, time, notify, back, cover } from './state'
 import { useStream } from './useStream'
 import { useGestures } from './useGestures'
@@ -9,11 +9,15 @@ import PlayerMenu from './PlayerMenu.vue'
 import PlayerTimeline from './PlayerTimeline.vue'
 import { usePlayerFullscreen } from './usePlayerFullscreen'
 
+const props = defineProps({ openingCover: Object })
+const initialPoster = ref(props.openingCover?.src)
+const simpleEntry = !document.startViewTransition
 const { id, query } = route.value
 const item = ref()
 const info = ref({ audio: [], subtitles: [] })
 const caps = ref({})
 const screen = ref()
+const stage = ref()
 const player = ref()
 const visible = ref(true)
 const muted = ref(false)
@@ -39,7 +43,60 @@ function resizeSubtitle(size) {
 }
 const track = ref()
 const captions = ref('')
-const pictureGap = ref(0)
+const stageSize = ref({ width: 0, height: 0 })
+const videoSize = ref({ width: 0, height: 0 })
+const aspect = ref('fit')
+const zoom = ref(1)
+const ASPECT_RATIOS = { '16:9': 16 / 9, '4:3': 4 / 3, '21:9': 21 / 9 }
+const ASPECT_LABELS = { fit: '自适应', cover: '裁剪铺满', stretch: '拉伸铺满', '16:9': '16:9', '4:3': '4:3', '21:9': '21:9' }
+const aspectActive = computed(() => aspect.value !== 'fit' || zoom.value !== 1)
+const aspectSummary = computed(() => {
+  const base = ASPECT_LABELS[aspect.value] || '自适应'
+  return zoom.value === 1 ? base : `${base} · ${Math.round(zoom.value * 100)}%`
+})
+const videoMetrics = computed(() => {
+  const w = stageSize.value.width
+  const h = stageSize.value.height
+  const vw = videoSize.value.width || item.value?.width || 0
+  const vh = videoSize.value.height || item.value?.height || 0
+  if (!w || !h || !vw || !vh) {
+    return { sx: zoom.value, sy: zoom.value, gap: 0 }
+  }
+  const r = vw / vh
+  const s = w / h
+  const pw = r > s ? w : h * r
+  const ph = r > s ? w / r : h
+  let sx = 1, sy = 1, baseH = ph
+  if (aspect.value === 'cover') {
+    const scale = Math.max((w + 2) / pw, (h + 2) / ph)
+    sx = sy = scale
+    baseH = h
+  } else if (aspect.value === 'stretch') {
+    sx = (w + 2) / pw
+    sy = (h + 2) / ph
+    baseH = h
+  } else if (ASPECT_RATIOS[aspect.value]) {
+    const t = ASPECT_RATIOS[aspect.value]
+    const tw = t > s ? w : h * t
+    const th = t > s ? w / t : h
+    sx = tw / pw
+    sy = th / ph
+    baseH = th
+  }
+  sx *= zoom.value
+  sy *= zoom.value
+  const gap = Math.max(0, (h - Math.min(h, baseH * zoom.value)) / 2)
+  return { sx, sy, gap }
+})
+const videoScaled = computed(() => Math.abs(videoMetrics.value.sx - 1) >= 0.001 || Math.abs(videoMetrics.value.sy - 1) >= 0.001)
+const pictureGap = computed(() => videoMetrics.value.gap)
+const stageStyle = computed(() => {
+  if (!videoScaled.value) return {}
+  return {
+    '--video-sx': videoMetrics.value.sx.toFixed(5),
+    '--video-sy': videoMetrics.value.sy.toFixed(5),
+  }
+})
 let nativeFull = false
 const autoplay = ref(localStorage.getItem('autoNext') !== 'off')
 const order = ref([])
@@ -135,17 +192,27 @@ function seek(at) {
   dragging.value = null
   wake()
 }
-const { begin, move, end, reset, flash, hint } = useGestures({ player, speed, position, duration, dragging, seek, toggle, tap, wake, loaded })
-const { fullscreen, fill, full, toggleFit, canLock, locked, locking, toggleOrientation } =
+const rotatedRef = ref(false)
+const { begin, move, end, reset, flash, hint } = useGestures({ player, speed, position, duration, dragging, seek, toggle, tap, wake, loaded, rotated: rotatedRef })
+const { fullscreen, webFullscreen, rotated, canRotate, canNative, full, enterNative, canLock, locked, locking, toggleOrientation } =
   usePlayerFullscreen({ screen, player, setNative, wake, flash })
-const lockLabel = computed(() => locked.value ? '解锁屏幕方向' : '锁定屏幕方向')
+watch(rotated, value => { rotatedRef.value = value }, { immediate: true })
+const lockLabel = computed(() => {
+  if (webFullscreen.value) return rotated.value ? '切换竖屏' : '切换横屏'
+  return locked.value ? '解锁屏幕方向' : '锁定屏幕方向'
+})
 function clearGesture() {
   timeline.value?.cancel()
   reset()
   hovering.value = false
 }
-watch(fullscreen, clearGesture)
-watch(fill, measureVideo)
+watch([fullscreen, rotated], () => {
+  clearGesture()
+  nextTick(() => {
+    measureVideo()
+    requestAnimationFrame(measureVideo)
+  })
+})
 let opener
 function closeMenu() {
   if (!menu.value) return
@@ -167,11 +234,20 @@ function adjustDelay(value) {
   clearTimeout(delayTimer)
   delayTimer = setTimeout(() => { appliedOffset.value = value }, 170)
 }
+function adjustZoom(value) {
+  const next = Math.round(Math.min(2, Math.max(0.5, value)) * 10) / 10
+  zoom.value = next
+  flash(next === 1 ? '画面缩放已重置' : '画面缩放 ' + Math.round(next * 100) + '%')
+}
 function measureVideo() {
+  const box = stage.value
+  if (box && (box.clientWidth || box.clientHeight)) {
+    stageSize.value = { width: box.clientWidth, height: box.clientHeight }
+  }
   const el = player.value
-  if (!el?.videoWidth) return
-  const h = el.clientWidth * el.videoHeight / el.videoWidth
-  pictureGap.value = fill.value ? 0 : Math.max(0, (el.clientHeight - h) / 2)
+  if (el?.videoWidth && el.videoHeight) {
+    videoSize.value = { width: el.videoWidth, height: el.videoHeight }
+  }
 }
 const observer = new ResizeObserver(measureVideo)
 function showCaptions() {
@@ -201,6 +277,10 @@ function select(value) {
     speed.value = value
     player.value.playbackRate = value
     flash('播放速度 ' + value + '×')
+  } else if (tab === 'aspect') {
+    aspect.value = value
+    zoom.value = 1
+    flash('画面 · ' + ASPECT_LABELS[value])
   } else if (tab === 'subs') {
     if (value !== subtitle.value) {
       clearTimeout(delayTimer)
@@ -213,6 +293,11 @@ function select(value) {
     const resume = !paused.value || !!error.value
     save()
     if (tab === 'audio') {
+      if (value === selectedAudio.value) return
+      if (quality.value === 'original' && info.value.video === 'hevc') {
+        flash('原画保留默认音轨，切换音轨需先选择「自动」')
+        return
+      }
       selectedAudio.value = value
       if (quality.value === 'original') quality.value = 'auto'
     }
@@ -250,6 +335,7 @@ function ended() {
 
 async function openVideo(videoId, initial = false) {
   const request = ++ticket
+  if (!initial) initialPoster.value = undefined
   stopNext()
   clearGesture()
   clearTimeout(delayTimer)
@@ -257,6 +343,7 @@ async function openVideo(videoId, initial = false) {
   stream.detach()
   subtitle.value = null
   offset.value = appliedOffset.value = 0
+  videoSize.value = { width: 0, height: 0 }
   position.value = 0
   duration.value = 0
   error.value = ''
@@ -311,7 +398,7 @@ function keyboard(event) {
   if (event.target.tagName === 'BUTTON' && event.code === 'Space') return
   const events = {
     Space: toggle, ArrowLeft: () => seek(position.value - 10), ArrowRight: () => seek(position.value + 10),
-    KeyF: full, KeyC: () => openMenu('subs'), KeyN: () => jump(index.value + 1),
+    KeyF: full, KeyC: () => openMenu('subs'), KeyA: () => openMenu('aspect'), KeyN: () => jump(index.value + 1),
     Escape: () => { if (!fullscreen.value) leave() },
   }
   if (events[event.code]) {
@@ -327,7 +414,10 @@ async function leave() {
   back('item/' + (item.value?.id || id))
 }
 onMounted(() => {
-  observer.observe(player.value)
+  observer.observe(stage.value)
+  measureVideo()
+  window.addEventListener('resize', measureVideo)
+  window.visualViewport?.addEventListener('resize', measureVideo)
   window.addEventListener('keydown', keyboard)
   window.addEventListener('pagehide', save)
   document.addEventListener('visibilitychange', save)
@@ -337,6 +427,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   observer.disconnect()
+  window.removeEventListener('resize', measureVideo)
+  window.visualViewport?.removeEventListener('resize', measureVideo)
   ticket++
   save()
   stopNext()
@@ -353,16 +445,24 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main ref="screen" class="player" :class="{ hidden: !show, fullscreen, fill, inspecting, paused }"
+  <main ref="screen" class="player"
+    :class="{
+      hidden: !show, fullscreen, 'web-fullscreen': webFullscreen, rotated, inspecting, paused,
+      'simple-entry': simpleEntry, 'video-scaled': videoScaled,
+    }"
     aria-label="视频播放器" @pointermove="pointerWake">
     <div v-if="item?.cover" class="player-ambient" :style="{ backgroundImage: 'url(' + cover(item) + ')' }" aria-hidden="true" />
-    <video ref="player" playsinline preload="auto" :poster="item?.cover ? cover(item) : undefined"
-      @playing="playing" @timeupdate="onTime" @pause="onPause" @ended="ended" @resize="measureVideo"
-      @waiting="buffering = true" @canplay="buffering = false" @volumechange="muted = player.muted" @seeked="save"
+    <div ref="stage" class="player-stage" :style="stageStyle"
       @pointerdown="begin" @pointermove="move" @pointerup="end" @pointercancel="reset" @contextmenu.prevent>
-      <track v-if="item && subtitle !== null" ref="track" :key="subUrl" kind="subtitles" default
-             :src="subUrl" label="LanPlayer" @load="activateTrack" @error="flash('字幕加载失败')">
-    </video>
+      <video ref="player" playsinline preload="auto" :poster="item?.cover ? cover(item) : initialPoster"
+        @playing="playing" @timeupdate="onTime" @pause="onPause" @ended="ended" @loadedmetadata="measureVideo" @resize="measureVideo"
+        @waiting="buffering = true" @canplay="buffering = false" @volumechange="muted = player.muted" @seeked="save">
+        <track v-if="item && subtitle !== null" ref="track" :key="subUrl" kind="subtitles" default
+               :src="subUrl" label="LanPlayer" @load="activateTrack" @error="flash('字幕加载失败')">
+      </video>
+    </div>
+    <img v-if="openingCover" class="player-opening-cover" :src="openingCover.src" alt=""
+         :style="{ '--cover-ratio': openingCover.ratio }">
     <div v-if="captions && !error && !menu && subtitle !== null" class="live-caption" :class="'caption-' + subtitleSize"
       :style="{ '--letterbox': pictureGap + 'px' }"><span>{{ captions }}</span></div>
 
@@ -373,13 +473,14 @@ onBeforeUnmount(() => {
         <h2 class="truncate">{{ item?.title }}</h2>
       </div>
       <span v-if="item && actual && !error" class="badge">{{ actual }}</span>
-      <button v-if="fullscreen && canLock && !error" class="player-round" :aria-label="lockLabel" :title="lockLabel"
-              :aria-pressed="locked" :disabled="locking" @click="toggleOrientation">
-        <Lock v-if="locked" /><LockOpen v-else />
+      <button v-if="fullscreen && (webFullscreen ? canRotate : canLock) && !error" class="player-round" :aria-label="lockLabel" :title="lockLabel"
+              :aria-pressed="webFullscreen ? rotated : locked" :disabled="!webFullscreen && locking" @click="toggleOrientation">
+        <RotateCwSquare v-if="webFullscreen" /><Lock v-else-if="locked" /><LockOpen v-else />
       </button>
-      <button v-if="fullscreen && !error" class="player-round" :aria-label="fill ? '显示完整画面' : '铺满屏幕'"
-              :aria-pressed="fill" :title="fill ? '显示完整画面' : '铺满屏幕'" @click="toggleFit">
-        <Shrink v-if="fill" /><Expand v-else />
+      <button v-if="item && !error" class="player-round" aria-label="画面比例" aria-haspopup="dialog"
+              :class="{ active: aspectActive }" :aria-pressed="aspectActive"
+              :title="'画面比例 · ' + aspectSummary" @click="openMenu('aspect')">
+        <Ratio />
       </button>
       <button v-if="item && !error" class="player-round volume" :aria-label="muted ? '取消静音' : '静音'"
               :title="muted ? '取消静音' : '静音'" @click="player.muted = !player.muted; wake()">
@@ -425,7 +526,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <PlayerTimeline ref="timeline" :key="item.id" :video="player" :video-id="item.id"
-        :position="position" :duration="duration" :enabled="loaded" :dragging="dragging" :thumbnails="caps.preview"
+        :position="position" :duration="duration" :enabled="loaded" :dragging="dragging" :thumbnails="caps.preview" :rotated="rotated"
         @drag="dragging = $event" @hover="hovering = $event" @seek="seek" @wake="wake" />
       <div class="control-row" role="group" aria-label="播放选项">
         <button aria-label="播放速度" aria-haspopup="dialog" title="播放速度" :class="{ active: speed !== 1 }" @click="openMenu('speed')">
@@ -448,9 +549,10 @@ onBeforeUnmount(() => {
     <Transition name="player-sheet">
       <PlayerMenu v-if="menu" :key="menu" :tab="menu" :info="info" :caps="caps" :quality="quality" :speed="speed" :actual="actual"
         :selected-audio="selectedAudio" :subtitle="subtitle" :offset="offset" :subtitle-size="subtitleSize"
+        :aspect="aspect" :zoom="zoom" :video-size="videoSize" :can-native="canNative" :rotated="rotated"
         :autoplay="autoplay" :random="random" :list="order" :index="index"
         @select="select" @close="closeMenu" @shuffle="shuffle" @delay="adjustDelay"
-        @size="resizeSubtitle" @toggle-autoplay="toggleAutoplay" />
+        @size="resizeSubtitle" @zoom="adjustZoom" @native-full="closeMenu(); enterNative()" @toggle-autoplay="toggleAutoplay" />
     </Transition>
   </main>
 </template>

@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { House, LibraryBig, History, Settings, Search, LogIn, RefreshCw, LoaderCircle, WifiOff, Heart } from '@lucide/vue'
 import { app, route, updateRoute, session, sync, notify } from './state'
 import Home from './Home.vue'
@@ -22,12 +22,125 @@ const scrolls = new Map()
 history.scrollRestoration = 'manual'
 function onScroll() { scrolled.value = scrollY > 12 }
 
-function navigate() {
-  if (location.hash.slice(1) === route.value.raw) return
+// Preserve the exact row, pagination and scroll position until the player closes.
+const catalog = shallowRef(route.value)
+let playLink, origin, transition
+const openingCover = ref(null)
+const returnTarget = ref(null)
+function rememberPlay(event) {
+  if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+  playLink = event.target.closest('a[href^="#play/"]')
+}
+
+function navigate(event) {
+  const hash = location.hash
+  const link = playLink
+  playLink = null
+  if (transition) {
+    transition.skipTransition()
+    transition = null
+    openingCover.value = returnTarget.value = null
+  }
+  if (hash.slice(1) === route.value.raw) return
+  const motion = document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const previous = origin
+  origin = null
+  if (route.value.page === 'play' && !hash.startsWith('#play/')) {
+    returnToCover(hash, previous?.hash === hash ? previous : null, motion)
+    return
+  }
+  if (!hash.startsWith('#play/') || route.value.page === 'play') {
+    changePage()
+    return
+  }
+
+  // Name just the clicked cover, even if this video appears in several rows.
+  const frame = link?.closest('.frame')
+  const details = link?.closest('.details')
+  const source = frame ? frame.querySelector('img') : details?.querySelector('.detail-poster') || details?.querySelector('.backdrop img')
+  const image = link?.hash === hash && source?.naturalWidth && source.naturalHeight ? source : null
+  if (image) {
+    const rail = image.closest('.rail')
+    origin = { hash: new URL(event.oldURL).hash, image, rail, left: rail?.scrollLeft, top: scrollY }
+  }
+  if (!motion) {
+    changePage()
+    return
+  }
+  if (image) image.style.viewTransitionName = 'play-cover'
+  const entering = document.startViewTransition(async () => {
+    if (location.hash !== hash) return
+    openingCover.value = image && { src: image.currentSrc || image.src, ratio: image.naturalWidth / image.naturalHeight }
+    changePage()
+    // Capture the mounted player without waiting for metadata or the first frame.
+    await nextTick()
+  })
+  transition = entering
+  entering.finished.finally(() => {
+    if (image) image.style.viewTransitionName = ''
+    if (transition !== entering) return
+    transition = null
+    openingCover.value = null
+  })
+}
+
+function returnToCover(hash, from, motion) {
+  const video = document.querySelector('.player video')
+  const canShrink = motion && from?.image.isConnected && video?.readyState >= 2 &&
+    video.videoWidth && video.videoHeight && !video.error && !document.fullscreenElement
+  const ratio = canShrink ? video.videoWidth / video.videoHeight : 0
+  const reveal = async () => {
+    if (location.hash !== hash) return
+    changePage(from)
+    await nextTick()
+    if (!from || location.hash !== hash) return
+    if (from.rail) from.rail.scrollTo({ left: from.left, behavior: 'instant' })
+    window.scrollTo({ top: from.top, behavior: 'instant' })
+    if (!canShrink) return
+    let { left, top, width, height } = from.image.getBoundingClientRect()
+    if (!width || !height || left >= innerWidth || top >= innerHeight || left + width <= 0 || top + height <= 0) return
+    // A portrait details backdrop can be taller than the entire source picture.
+    if (from.image.closest('.backdrop')) {
+      const fit = Math.min(width / ratio, height)
+      left += (width - fit * ratio) / 2
+      top += (height - fit) / 2
+      width = fit * ratio
+      height = fit
+    }
+    returnTarget.value = { left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px' }
+    await nextTick()
+  }
+  const refreshOrigin = () => {
+    if (from && location.hash === hash) app.refresh++
+  }
+  if (!motion) {
+    reveal().then(refreshOrigin)
+    return
+  }
+  if (canShrink) {
+    // Capture only the displayed video, excluding controls and letterboxing.
+    video.pause()
+    video.style.setProperty('--frame-ratio', ratio)
+    video.classList.add('returning')
+  }
+  const leaving = document.startViewTransition(reveal)
+  transition = leaving
+  leaving.finished.finally(() => {
+    video?.classList.remove('returning')
+    if (transition !== leaving) return
+    transition = null
+    returnTarget.value = null
+    refreshOrigin()
+  })
+}
+
+function changePage(from) {
   scrolls.set(route.value.raw, scrollY)
   const previous = history.state
   if (!previous) history.replaceState({ internal: true }, '')
   updateRoute()
+  if (from) return
+  if (!origin) catalog.value = route.value
   const top = previous ? (scrolls.get(route.value.raw) || 0) : 0
   window.scrollTo(0, 0)
   if (top > 0) {
@@ -60,7 +173,7 @@ async function refresh() {
   try {
     if (!document.hidden && !app.authorized && !app.offline) {
       await session()
-    } else if (!document.hidden && app.authorized && route.value.page !== 'play') {
+    } else if (!document.hidden && app.authorized && route.value.page !== 'play' && !transition) {
       await sync()
       app.offline = ''
     }
@@ -92,9 +205,9 @@ onUnmounted(() => {
   <Transition v-else-if="!app.authorized || app.modal === 'auth'" name="dialog" mode="out-in">
     <Auth />
   </Transition>
-  <Player v-else-if="route.page === 'play'" :key="route.raw" />
   <template v-else>
-    <header class="topbar" :class="{ scrolled }">
+    <Player v-if="route.page === 'play'" :key="route.raw" :opening-cover="openingCover" />
+    <header v-else class="topbar" :class="{ scrolled }">
       <div class="shell flex">
         <a class="brand" href="#home"><img src="/logo.svg" alt="">LanPlayer</a>
         <nav class="desktop">
@@ -112,22 +225,23 @@ onUnmounted(() => {
            :class="{ accent: route.page === 'settings' }"><Settings /></a>
       </div>
     </header>
-    <main class="shell main">
+    <main v-if="catalog.page !== 'play'" class="shell main" :inert="route.page === 'play'" @click="rememberPlay">
       <a v-if="app.scan.running" href="#settings" class="scanning">
         <RefreshCw class="spin" :size="15" /> 正在扫描 {{ app.scan.library }}
         <span v-if="app.scan.total"> · {{ app.scan.done }} / {{ app.scan.total }}</span>
       </a>
       <Transition name="route" mode="out-in">
-        <div :key="route.raw + ':' + app.user.id" class="route-view">
-          <Home v-if="route.page === 'home'" />
-          <AdminDashboard v-else-if="route.page === 'admin' && app.user.admin" />
-          <SettingsPage v-else-if="route.page === 'settings' || route.page === 'admin'" />
-          <Details v-else-if="route.page === 'item'" />
+        <div :key="catalog.raw + ':' + app.user.id" class="route-view">
+          <Home v-if="catalog.page === 'home'" />
+          <AdminDashboard v-else-if="catalog.page === 'admin' && app.user.admin" />
+          <SettingsPage v-else-if="catalog.page === 'settings' || catalog.page === 'admin'" />
+          <Details v-else-if="catalog.page === 'item'" />
           <Browse v-else />
         </div>
       </Transition>
     </main>
-    <nav class="bottom mobile">
+    <div v-if="returnTarget" aria-hidden="true" class="player-return-target" :style="returnTarget" />
+    <nav v-if="route.page !== 'play'" class="bottom mobile">
       <a v-for="[to, icon, title] of nav" :key="to" :href="'#' + to"
          :class="{ active: route.page === to || (to === 'libraries' && route.page === 'lib') }">
         <component :is="icon" />{{ title }}

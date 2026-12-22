@@ -4,7 +4,7 @@ import { time } from './state'
 
 const props = defineProps({
   video: HTMLVideoElement, videoId: Number, enabled: Boolean, duration: Number,
-  position: Number, thumbnails: Boolean, dragging: Number,
+  position: Number, thumbnails: Boolean, dragging: Number, rotated: Boolean,
 })
 const emit = defineEmits(['drag', 'seek', 'hover', 'wake'])
 const hover = ref(null)
@@ -70,7 +70,10 @@ function frameReady(e) {
 }
 function point(e) {
   const rect = e.currentTarget.getBoundingClientRect()
-  return props.duration * Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
+  const frac = props.rotated
+    ? (e.clientY - rect.top) / (rect.height || 1)
+    : (e.clientX - rect.left) / (rect.width || 1)
+  return props.duration * Math.min(1, Math.max(0, frac))
 }
 function start(e) {
   if (!props.enabled || !e.isPrimary || e.button !== 0) return

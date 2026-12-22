@@ -1,11 +1,33 @@
 <script setup>
-import { ref, watch, onMounted, onUnmounted } from 'vue'
-import { Trash2, Plus, FolderOpen, RefreshCw, Monitor, LogOut, QrCode, ChevronRight, HardDrive, UserRound, Server, LogIn } from '@lucide/vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { Trash2, Plus, FolderOpen, RefreshCw, Monitor, LogOut, QrCode, ChevronRight, HardDrive, UserRound, Server, LogIn, Globe, Copy } from '@lucide/vue'
 import { api, app, ask, notify, sync, session, kindNames, encoderName, hevcDecoderName } from './state'
 
 const server = ref()
 const links = ref([])
 const selected = ref(0)
+const selectedExternal = ref(0)
+const lanLinks = computed(() => links.value.filter(l => l.kind !== 'external'))
+const externalLinks = computed(() => links.value.filter(l => l.kind === 'external'))
+async function copyUrl(url) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+    } else {
+      const input = document.createElement('textarea')
+      input.value = url
+      input.style.position = 'fixed'
+      input.style.opacity = '0'
+      document.body.appendChild(input)
+      input.select()
+      document.execCommand('copy')
+      input.remove()
+    }
+    notify('已复制访问地址')
+  } catch {
+    notify('复制失败，请手动复制地址')
+  }
+}
 onMounted(async () => {
   if (!app.user.admin) return
   try { links.value = await api('admin/links') }
@@ -59,7 +81,7 @@ function logout() {
       <button v-else class="btn primary" @click="app.modal = 'auth'"><LogIn /> 登录账户</button>
     </section>
     <template v-if="app.user.admin">
-      <a class="admin-entry panel flex" href="#admin"><Server /><span class="grow"><b>管理后台</b><small>登录要求、用户权限、播放状态和服务设置</small></span><ChevronRight /></a>
+      <a class="admin-entry panel flex" href="#admin"><Server /><span class="grow"><b>管理后台</b><small>登录要求、外部访问、用户权限、播放状态和服务设置</small></span><ChevronRight /></a>
       <section class="panel">
         <div class="flex panel-heading">
           <h2 class="flex grow"><FolderOpen /> 媒体库管理</h2>
@@ -78,16 +100,33 @@ function logout() {
           <button class="icon" aria-label="移除媒体库" title="移除媒体库" @click="remove(l)"><Trash2 /></button>
         </div>
       </section>
-      <section v-if="links.length" class="panel">
+      <section v-if="lanLinks.length" class="panel">
         <h2 class="flex"><QrCode /> 局域网访问</h2>
         <div class="lan-address flex">
-          <img :src="links[selected].qr" alt="局域网访问二维码" width="124" height="124">
+          <img :src="lanLinks[selected].qr" alt="局域网访问二维码" width="124" height="124">
           <div class="grow">
             <p>在同一局域网内扫码或打开以下地址</p>
-            <select v-if="links.length > 1" v-model="selected" aria-label="局域网地址">
-              <option v-for="(link, i) in links" :key="link.url" :value="i">{{ link.url }}</option>
+            <select v-if="lanLinks.length > 1" v-model="selected" aria-label="局域网地址">
+              <option v-for="(link, i) in lanLinks" :key="link.url" :value="i">{{ link.url }}</option>
             </select>
-            <a v-else :href="links[selected].url">{{ links[selected].url }}</a>
+            <a v-else :href="lanLinks[selected].url">{{ lanLinks[selected].url }}</a>
+            <small>{{ app.loginRequired ? '打开后请使用账户登录。' : '访客可以观看未设置 PIN 的媒体库。' }}</small>
+          </div>
+        </div>
+      </section>
+      <section v-if="externalLinks.length" class="panel">
+        <h2 class="flex"><Globe /> 外部网址访问</h2>
+        <div class="lan-address flex">
+          <img :src="externalLinks[selectedExternal].qr" alt="外部网址访问二维码" width="124" height="124">
+          <div class="grow">
+            <p>通过已配置的外部网址扫码或打开以下地址</p>
+            <select v-if="externalLinks.length > 1" v-model="selectedExternal" aria-label="外部访问地址">
+              <option v-for="(link, i) in externalLinks" :key="link.url" :value="i">{{ link.url }}</option>
+            </select>
+            <a v-else :href="externalLinks[selectedExternal].url" target="_blank" rel="noopener noreferrer">{{ externalLinks[selectedExternal].url }}</a>
+            <div class="copy-row flex">
+              <button type="button" class="btn small" @click="copyUrl(externalLinks[selectedExternal].url)"><Copy /> 复制地址</button>
+            </div>
             <small>{{ app.loginRequired ? '打开后请使用账户登录。' : '访客可以观看未设置 PIN 的媒体库。' }}</small>
           </div>
         </div>

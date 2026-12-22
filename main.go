@@ -14,11 +14,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"time"
 )
 
-const version = "1.1.1"
+const version = "1.1.7"
 
 //go:embed all:web/dist
 var assets embed.FS
@@ -45,11 +44,7 @@ func main() {
 		*port = savedPort(*data)
 	}
 
-	ip := "0.0.0.0"
-	if *local {
-		ip = "127.0.0.1"
-	}
-	ln, err := net.Listen("tcp4", net.JoinHostPort(ip, strconv.Itoa(*port)))
+	ln, err := listenTCP(*port, *local)
 	if err != nil {
 		log.Fatal("监听失败，请更换端口：", err)
 	}
@@ -86,6 +81,9 @@ func main() {
 	fmt.Printf("\n  LanPlayer v%s\n\n  主机访问    %s\n", version, url)
 	for _, addr := range app.network.urls() {
 		fmt.Println("  手机访问   ", addr)
+	}
+	for _, addr := range app.config.externalURLs() {
+		fmt.Println("  外部访问   ", addr)
 	}
 	fmt.Printf("  数据目录    %s\n\n  新部署的首个注册账户将成为管理员。请先完成注册再分享访问地址。\n  保持此窗口开启，按 Ctrl+C 停止服务。\n\n", app.data)
 	if app.tools.probe == "" || app.tools.ffmpeg == "" {
