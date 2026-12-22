@@ -35,22 +35,68 @@ private struct ServerErrorEnvelope: Decodable {
     let error: String?
 }
 
-/// 线程安全的 LanPlayer HTTP 客户端，负责自动携带 X-LanPlayer 头与 Keychain 托管的 lanplayer_session Cookie
+/// 可选信任自签名 HTTPS 证书的 URLSession 代理
+private final class LanPlayerSessionDelegate: NSObject, URLSessionDelegate, @unchecked Sendable {
+    let allowSelfSigned: Bool
+
+    init(allowSelfSigned: Bool) {
+        self.allowSelfSigned = allowSelfSigned
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        if allowSelfSigned,
+           challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           let trust = challenge.protectionSpace.serverTrust {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+            return
+        }
+        completionHandler(.performDefaultHandling, nil)
+    }
+}
+
+/// 线程安全的 LanPlayer HTTP 客户端：
+/// - 自动携带 X-LanPlayer 头与 Keychain 托管的 lanplayer_session Cookie
+/// - 支持绕过系统 HTTP 代理直连局域网、支持可选自签 HTTPS 证书
+/// - 开启 waitsForConnectivity 避免首次触发 iOS 本地网络权限弹窗时瞬时失败
 actor LanPlayerAPI {
     private var baseURLString: String = ""
     private var sessionToken: String?
-    private let session: URLSession
+    private var allowSelfSignedTLS: Bool = false
+    private var bypassSystemProxy: Bool = false
+    private var session: URLSession
     private let userAgent: String
 
     init(deviceLabel: String = "iPhone") {
+        self.userAgent = "LanPlayer-iOS/1.1.7 (\(deviceLabel); AppleCoreMedia)"
+        self.session = Self.makeSession(allowSelfSigned: false, bypassProxy: false)
+    }
+
+    private static func makeSession(allowSelfSigned: Bool, bypassProxy: Bool) -> URLSession {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 18
+        config.timeoutIntervalForRequest = 16
         config.timeoutIntervalForResource = 60
+        config.waitsForConnectivity = true
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.urlCache = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 150 * 1024 * 1024)
-        self.session = URLSession(configuration: config)
-        self.userAgent = "LanPlayer-iOS/1.1.7 (\(deviceLabel); AppleCoreMedia)"
+        if bypassProxy {
+            // 禁止走系统 HTTP 代理（防止 Clash / Shadowrocket / Surge 等代理劫持局域网 IP 流量）
+            config.connectionProxyDictionary = [:]
+        }
+        let delegate = LanPlayerSessionDelegate(allowSelfSigned: allowSelfSigned)
+        return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+    }
+
+    func updateConnectionOptions(allowSelfSignedTLS: Bool, bypassSystemProxy: Bool) {
+        guard self.allowSelfSignedTLS != allowSelfSignedTLS || self.bypassSystemProxy != bypassSystemProxy else { return }
+        self.allowSelfSignedTLS = allowSelfSignedTLS
+        self.bypassSystemProxy = bypassSystemProxy
+        self.session.invalidateAndCancel()
+        self.session = Self.makeSession(allowSelfSigned: allowSelfSignedTLS, bypassProxy: bypassSystemProxy)
     }
 
     func configure(baseURL: String) {
@@ -135,6 +181,7 @@ actor LanPlayerAPI {
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         if let timeout { request.timeoutInterval = timeout }
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("1", forHTTPHeaderField: "X-LanPlayer")
@@ -172,21 +219,48 @@ actor LanPlayerAPI {
         }
     }
 
+    private func describeNetworkError(_ error: URLError, targetURL: URL?) -> String {
+        let endpoint = targetURL?.absoluteString ?? baseURLString
+        let underlying = (error.userInfo[NSUnderlyingErrorKey] as? NSError)
+        let posixCode = underlying?.domain == NSPOSIXErrorDomain ? underlying?.code : nil
+
+        if posixCode == 65 || posixCode == 1 || error.code == .notConnectedToInternet {
+            return "无法访问局域网（错误 \(error.errorCode)）：请确认已在 iOS「设置 → 隐私与安全性 → 本地网络」中允许 LanPlayer，且手机已连接 Wi-Fi。\n目标：\(endpoint)"
+        }
+        switch error.code {
+        case .cannotConnectToHost:
+            return "目标主机拒绝连接（-1004）：请确认电脑已启动 LanPlayer、端口号正确，且 Windows 防火墙已放行。\n目标：\(endpoint)"
+        case .timedOut:
+            return "连接主机超时（-1001）：请确认手机与电脑在同一局域网，且未开启路由器的 AP/访客隔离或代理拦截。\n目标：\(endpoint)"
+        case .cannotFindHost, .dnsLookupFailed:
+            return "无法解析主机地址（\(error.errorCode)）：请检查输入的 IP 或域名是否拼写正确。\n目标：\(endpoint)"
+        case .appTransportSecurityRequiresSecureConnection:
+            return "明文 HTTP 被系统拦截（-1022）：请改用 HTTPS 或更新至最新客户端版本。\n目标：\(endpoint)"
+        case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
+            return "HTTPS 证书校验失败（\(error.errorCode)）：若使用自签名证书，请在下方展开「高级连接选项」并开启「允许自签名 HTTPS 证书」。\n目标：\(endpoint)"
+        default:
+            return "无法连接主机（错误 \(error.errorCode)：\(error.localizedDescription)）。\n目标：\(endpoint)"
+        }
+    }
+
     private func executeRaw(
         path: String,
         method: String = "GET",
         queryItems: [URLQueryItem] = [],
         jsonBody: Data? = nil,
-        timeout: TimeInterval? = nil
+        timeout: TimeInterval? = nil,
+        customSession: URLSession? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         let request = try buildRequest(path: path, method: method, queryItems: queryItems, jsonBody: jsonBody, timeout: timeout)
+        let activeSession = customSession ?? session
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await activeSession.data(for: request)
         } catch let err as URLError {
             if err.code == .cancelled { throw CancellationError() }
-            throw APIError.network("无法连接主机，请检查局域网和 LanPlayer 服务状态")
+            throw APIError.network(describeNetworkError(err, targetURL: request.url))
         } catch {
             throw APIError.network("网络请求失败：\(error.localizedDescription)")
         }
@@ -194,8 +268,8 @@ actor LanPlayerAPI {
         guard let http = response as? HTTPURLResponse else {
             throw APIError.network("服务器返回了无效响应")
         }
-        if let url = request.url {
-            captureSessionCookie(from: http, url: url)
+        if let finalURL = http.url ?? request.url {
+            captureSessionCookie(from: http, url: finalURL)
         }
 
         if (200...299).contains(http.statusCode) {
@@ -230,7 +304,7 @@ actor LanPlayerAPI {
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw APIError.decoding("解析服务器数据失败")
+            throw APIError.decoding("解析服务器数据失败（返回内容可能不是 LanPlayer 服务）")
         }
     }
 
@@ -247,11 +321,60 @@ actor LanPlayerAPI {
 
     // MARK: - Auth & Session Endpoints
 
+    /// 探测并握手 /api/session：自动识别 HTTP→HTTPS 重定向；局域网地址遇代理干扰时自动尝试直连绕过系统代理
+    func probeSession(baseURL: String) async throws -> (session: SessionResponse, resolvedBaseURL: String, usedBypassProxy: Bool) {
+        configure(baseURL: baseURL)
+        let isLocal = URL(string: baseURL)?.host.map { ServerAddressNormalizer.isLocalOrPrivateHost($0) } ?? false
+
+        // 若用户开启了全局绕过代理，或目标是局域网地址，在直连/默认两种链路间自动择优
+        let tryOrder: [Bool]
+        if bypassSystemProxy {
+            tryOrder = [true]
+        } else if isLocal {
+            tryOrder = [true, false]
+        } else {
+            tryOrder = [false]
+        }
+
+        var lastError: Error = APIError.network("无法连接主机")
+        for useDirect in tryOrder {
+            let testSession = Self.makeSession(allowSelfSigned: allowSelfSignedTLS, bypassProxy: useDirect)
+            defer { testSession.finishTasksAndInvalidate() }
+            do {
+                let (data, http) = try await executeRaw(path: "session", timeout: 10, customSession: testSession)
+                let decoded = try JSONDecoder().decode(SessionResponse.self, from: data)
+                var finalBase = baseURL
+                if let finalURL = http.url, let normalizedFinal = ServerAddressNormalizer.normalizeBaseURL(from: finalURL) {
+                    finalBase = normalizedFinal
+                }
+                if finalBase != baseURL {
+                    configure(baseURL: finalBase)
+                }
+                // 固化本次实际连通成功的代理策略
+                if self.bypassSystemProxy != useDirect {
+                    self.bypassSystemProxy = useDirect
+                    self.session.invalidateAndCancel()
+                    self.session = Self.makeSession(allowSelfSigned: self.allowSelfSignedTLS, bypassProxy: useDirect)
+                }
+                return (decoded, finalBase, useDirect)
+            } catch let err as APIError {
+                lastError = err
+                // 服务端已经明确返回 HTTP 错误（如 403 外部网址未放行），无需切换代理重试
+                if case .server = err { throw err }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                lastError = APIError.decoding("目标地址已响应，但不是有效的 LanPlayer 服务（请检查端口和路径）")
+            }
+        }
+        throw lastError
+    }
+
     func fetchSession(testBaseURL: String? = nil) async throws -> SessionResponse {
         if let testBaseURL {
             configure(baseURL: testBaseURL)
         }
-        return try await requestJSON(SessionResponse.self, path: "session", timeout: 8)
+        return try await requestJSON(SessionResponse.self, path: "session", timeout: 10)
     }
 
     func login(username: String, password: String) async throws {

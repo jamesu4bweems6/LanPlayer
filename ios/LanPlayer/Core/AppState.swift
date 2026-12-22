@@ -48,6 +48,18 @@ final class AppState: ObservableObject {
     @Published var preferHapticFeedback: Bool {
         didSet { UserDefaults.standard.set(preferHapticFeedback, forKey: "lanplayer.haptics") }
     }
+    @Published var allowSelfSignedTLS: Bool {
+        didSet {
+            UserDefaults.standard.set(allowSelfSignedTLS, forKey: "lanplayer.allowSelfSignedTLS")
+            Task { await api.updateConnectionOptions(allowSelfSignedTLS: allowSelfSignedTLS, bypassSystemProxy: bypassSystemProxy) }
+        }
+    }
+    @Published var bypassSystemProxy: Bool {
+        didSet {
+            UserDefaults.standard.set(bypassSystemProxy, forKey: "lanplayer.bypassSystemProxy")
+            Task { await api.updateConnectionOptions(allowSelfSignedTLS: allowSelfSignedTLS, bypassSystemProxy: bypassSystemProxy) }
+        }
+    }
 
     private var toastTask: Task<Void, Never>?
     private var syncLoopTask: Task<Void, Never>?
@@ -73,9 +85,12 @@ final class AppState: ObservableObject {
         } else {
             self.preferHapticFeedback = UserDefaults.standard.bool(forKey: "lanplayer.haptics")
         }
+        self.allowSelfSignedTLS = UserDefaults.standard.bool(forKey: "lanplayer.allowSelfSignedTLS")
+        self.bypassSystemProxy = UserDefaults.standard.bool(forKey: "lanplayer.bypassSystemProxy")
     }
 
     func bootstrap() async {
+        await api.updateConnectionOptions(allowSelfSignedTLS: allowSelfSignedTLS, bypassSystemProxy: bypassSystemProxy)
         if let savedURL = serverStore.activeServerURL {
             await connect(to: savedURL, displayName: serverStore.activeServer?.name, silentSwitch: true)
         } else {
@@ -84,35 +99,52 @@ final class AppState: ObservableObject {
     }
 
     func connect(to rawAddress: String, displayName: String? = nil, silentSwitch: Bool = false) async {
-        guard let normalized = ServerAddressNormalizer.normalize(rawAddress) else {
-            connectionError = "请输入有效的局域网或外部网址，例如 192.168.1.100:8098"
+        let candidates = ServerAddressNormalizer.candidateURLs(for: rawAddress)
+        guard !candidates.isEmpty else {
+            connectionError = "请输入有效的局域网或外部网址，例如 192.168.1.100:8098 或 https://video.example.com"
             if !silentSwitch { phase = .connectServer }
             return
         }
 
         connectionError = nil
         phase = .loading
-        await api.configure(baseURL: normalized)
+        await api.updateConnectionOptions(allowSelfSignedTLS: allowSelfSignedTLS, bypassSystemProxy: bypassSystemProxy)
 
-        do {
-            let sess = try await api.fetchSession()
-            activeBaseURL = normalized
-            serverVersion = sess.version
-            serverStore.upsert(baseURL: normalized, name: displayName, version: sess.version)
-            applySession(sess)
-            if authorized {
-                await syncLibraries(force: true)
-                phase = .ready
-                startBackgroundSync()
-            } else {
-                phase = .requiresAuth
-                stopBackgroundSync()
+        var firstError: Error?
+        for candidate in candidates {
+            do {
+                let probed = try await api.probeSession(baseURL: candidate)
+                let resolved = probed.resolvedBaseURL
+                activeBaseURL = resolved
+                serverVersion = probed.session.version
+                serverStore.upsert(baseURL: resolved, name: displayName, version: probed.session.version)
+                applySession(probed.session)
+                if authorized {
+                    await syncLibraries(force: true)
+                    phase = .ready
+                    startBackgroundSync()
+                } else {
+                    phase = .requiresAuth
+                    stopBackgroundSync()
+                }
+                return
+            } catch let err as APIError {
+                if firstError == nil { firstError = err }
+                // 服务端已经返回明确 HTTP 业务错误（如 403 访问范围限制），立即呈现不再掩盖
+                if case .server = err {
+                    firstError = err
+                    break
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                if firstError == nil { firstError = error }
             }
-        } catch {
-            connectionError = error.localizedDescription
-            phase = .connectServer
-            stopBackgroundSync()
         }
+
+        connectionError = firstError?.localizedDescription ?? "无法连接主机，请检查网络和主机地址"
+        phase = .connectServer
+        stopBackgroundSync()
     }
 
     func refreshSession() async {

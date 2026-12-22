@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 首次连接与多主机管理页（支持手动输入、扫二维码与局域网自动发现）
 struct ServerConnectView: View {
@@ -10,6 +11,7 @@ struct ServerConnectView: View {
     @State private var discoveredHosts: [DiscoveredHost] = []
     @State private var hasScannedOnce: Bool = false
     @State private var showQRScanner: Bool = false
+    @State private var showAdvancedOptions: Bool = false
 
     private let lanScanner = LANScanner()
 
@@ -50,14 +52,33 @@ struct ServerConnectView: View {
                         }
 
                         if let err = app.connectionError {
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: "exclamationmark.circle.fill")
-                                    .foregroundStyle(LPTheme.danger)
-                                Text(err)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(LPTheme.danger)
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "exclamationmark.circle.fill")
+                                        .foregroundStyle(LPTheme.danger)
+                                    Text(err)
+                                        .font(.system(size: 12.5))
+                                        .foregroundStyle(LPTheme.danger)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                if err.contains("本地网络") {
+                                    Button {
+                                        if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                                            UIApplication.shared.open(settingsURL)
+                                        }
+                                    } label: {
+                                        Label("前往系统设置开启「本地网络」", systemImage: "gear")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(LPTheme.accentBright)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                    }
+                                    .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent)))
+                                }
                             }
-                            .padding(.top, 2)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .liquidGlassCard(.tinted(LPTheme.danger.opacity(0.35)), cornerRadius: 14, shadowRadius: 0)
                         }
 
                         Button {
@@ -109,6 +130,58 @@ struct ServerConnectView: View {
                                 .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent), cornerRadius: 14))
                                 .disabled(isScanningLAN)
                             }
+                        }
+
+                        // 可展开的高级连接选项（自签证书 / 绕过代理）
+                        Button {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                showAdvancedOptions.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.system(size: 12))
+                                Text("高级连接选项")
+                                    .font(.system(size: 12.5, weight: .medium))
+                                Spacer()
+                                Image(systemName: showAdvancedOptions ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundStyle(LPTheme.textSecondary)
+                            .padding(.top, 4)
+                        }
+
+                        if showAdvancedOptions {
+                            VStack(spacing: 10) {
+                                Toggle(isOn: $app.allowSelfSignedTLS) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("允许自签名 HTTPS 证书")
+                                            .font(.system(size: 13.5, weight: .medium))
+                                            .foregroundStyle(LPTheme.textPrimary)
+                                        Text("适用于自建内网 HTTPS 反向代理或 NAS 自签证书")
+                                            .font(.system(size: 11.5))
+                                            .foregroundStyle(LPTheme.textSecondary)
+                                    }
+                                }
+                                .tint(LPTheme.accent)
+
+                                Divider().overlay(Color.white.opacity(0.08))
+
+                                Toggle(isOn: $app.bypassSystemProxy) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("强制绕过系统 HTTP 代理")
+                                            .font(.system(size: 13.5, weight: .medium))
+                                            .foregroundStyle(LPTheme.textPrimary)
+                                        Text("手机开启 Clash/小火箭等代理导致内网连不上时开启")
+                                            .font(.system(size: 11.5))
+                                            .foregroundStyle(LPTheme.textSecondary)
+                                    }
+                                }
+                                .tint(LPTheme.accent)
+                            }
+                            .padding(12)
+                            .liquidGlassCard(.clear, cornerRadius: 14, shadowRadius: 0)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                     }
                     .padding(20)

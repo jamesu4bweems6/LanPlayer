@@ -22,6 +22,7 @@ actor LANScanner {
         config.timeoutIntervalForRequest = 1.1
         config.timeoutIntervalForResource = 1.4
         config.waitsForConnectivity = false
+        config.connectionProxyDictionary = [:]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
 
