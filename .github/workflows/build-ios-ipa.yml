@@ -1,0 +1,107 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ios-ipa.yml'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag name (default: ios-latest)'
+        required: false
+        default: 'ios-latest'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: Build Unsigned iOS IPA (Xcode 26 / Liquid Glass)
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect Xcode toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          xcodebuild -showsdks
+
+      - name: Build LanPlayer iOS (Release, iphoneos)
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild \
+            -project ios/LanPlayer.xcodeproj \
+            -scheme LanPlayer \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ENABLE_BITCODE=NO \
+            build | tee build/xcodebuild.log
+
+      - name: Package Unsigned IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/LanPlayer.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: LanPlayer.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf build/ipa build/LanPlayer-iOS-unsigned.ipa
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          rm -rf build/ipa/Payload/LanPlayer.app/_CodeSignature
+          (cd build/ipa && zip -r -y ../LanPlayer-iOS-unsigned.ipa Payload)
+          ls -lh build/LanPlayer-iOS-unsigned.ipa
+          shasum -a 256 build/LanPlayer-iOS-unsigned.ipa | tee build/LanPlayer-iOS-unsigned.ipa.sha256
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LanPlayer-iOS-unsigned-ipa
+          path: |
+            build/LanPlayer-iOS-unsigned.ipa
+            build/LanPlayer-iOS-unsigned.ipa.sha256
+          retention-days: 30
+
+      - name: Publish IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || 'ios-latest' }}
+        run: |
+          SHA256=$(awk '{print $1}' build/LanPlayer-iOS-unsigned.ipa.sha256)
+          SHORT_SHA="${GITHUB_SHA::7}"
+          XCODE_VER=$(xcodebuild -version | head -n 1)
+          cat > build/release-notes.md <<EOF
+          LanPlayer 原生 iOS 客户端（Liquid Glass 液态玻璃风格，未签名 IPA）。
+
+          - **构建提交**: \`${SHORT_SHA}\`
+          - **构建工具**: ${XCODE_VER} (\`macos-26\`)
+          - **最低系统**: iOS 17.0（在 iOS 26+ 自动启用原生 Liquid Glass）
+          - **SHA-256**: \`${SHA256}\`
+
+          > 未签名 IPA 可通过 TrollStore（巨魔）、AltStore、SideStore、Sideloadly 或自签工具直接安装到 iPhone / iPad。
+          EOF
+          sed -i '' 's/^          //' build/release-notes.md
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/LanPlayer-iOS-unsigned.ipa build/LanPlayer-iOS-unsigned.ipa.sha256 --clobber
+            gh release edit "$TAG" --title "LanPlayer iOS (${TAG})" --notes-file build/release-notes.md
+          else
+            gh release create "$TAG" build/LanPlayer-iOS-unsigned.ipa build/LanPlayer-iOS-unsigned.ipa.sha256 \
+              --title "LanPlayer iOS (${TAG})" \
+              --notes-file build/release-notes.md
+          fi

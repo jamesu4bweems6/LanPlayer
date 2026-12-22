@@ -1,0 +1,273 @@
+import SwiftUI
+
+/// 首次连接与多主机管理页（支持手动输入、扫二维码与局域网自动发现）
+struct ServerConnectView: View {
+    @EnvironmentObject private var app: AppState
+
+    @State private var addressInput: String = ""
+    @State private var scanPortText: String = "8098"
+    @State private var isScanningLAN: Bool = false
+    @State private var discoveredHosts: [DiscoveredHost] = []
+    @State private var hasScannedOnce: Bool = false
+    @State private var showQRScanner: Bool = false
+
+    private let lanScanner = LANScanner()
+
+    var body: some View {
+        ZStack {
+            LiquidAmbientBackground()
+
+            ScrollView {
+                VStack(spacing: 22) {
+                    // 品牌头图
+                    VStack(spacing: 14) {
+                        LanPlayerLogoMark(size: 64)
+                            .padding(.top, 26)
+
+                        VStack(spacing: 6) {
+                            Text("LanPlayer")
+                                .font(.system(size: 32, weight: .bold, design: .rounded))
+                                .foregroundStyle(LPTheme.textPrimary)
+                            Text("连接家庭局域网或远程视频主机")
+                                .font(.system(size: 14))
+                                .foregroundStyle(LPTheme.textSecondary)
+                        }
+                    }
+
+                    // 主连接液态玻璃面板
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("主机地址")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(LPTheme.textSecondary)
+
+                        LiquidGlassField(icon: "server.rack") {
+                            TextField("例如 192.168.1.100:8098 或 https://...", text: $addressInput)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .submitLabel(.go)
+                                .onSubmit { connectManual() }
+                        }
+
+                        if let err = app.connectionError {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.circle.fill")
+                                    .foregroundStyle(LPTheme.danger)
+                                Text(err)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(LPTheme.danger)
+                            }
+                            .padding(.top, 2)
+                        }
+
+                        Button {
+                            Haptics.medium()
+                            connectManual()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "bolt.horizontal.fill")
+                                Text("连接主机")
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                        }
+                        .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 16))
+                        .disabled(addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .opacity(addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
+
+                        LiquidGlassContainer(spacing: 10) {
+                            HStack(spacing: 10) {
+                                Button {
+                                    Haptics.light()
+                                    showQRScanner = true
+                                } label: {
+                                    Label("扫码连接", systemImage: "qrcode.viewfinder")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(LPTheme.textPrimary)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 44)
+                                }
+                                .buttonStyle(LiquidGlassButtonStyle(variant: .clear, cornerRadius: 14))
+
+                                Button {
+                                    Haptics.light()
+                                    scanLAN()
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        if isScanningLAN {
+                                            ProgressView().tint(LPTheme.accentBright).scaleEffect(0.8)
+                                        } else {
+                                            Image(systemName: "dot.radiowaves.left.and.right")
+                                        }
+                                        Text(isScanningLAN ? "扫描中…" : "发现局域网")
+                                    }
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(LPTheme.accentBright)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 44)
+                                }
+                                .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent), cornerRadius: 14))
+                                .disabled(isScanningLAN)
+                            }
+                        }
+                    }
+                    .padding(20)
+                    .liquidGlassCard(.regular, cornerRadius: LPTheme.panelCornerRadius, shadowRadius: 22)
+
+                    // 局域网发现结果
+                    if !discoveredHosts.isEmpty || hasScannedOnce {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Label("局域网发现", systemImage: "wifi")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(LPTheme.textPrimary)
+                                Spacer()
+                                HStack(spacing: 6) {
+                                    Text("端口")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(LPTheme.textSecondary)
+                                    TextField("8098", text: $scanPortText)
+                                        .keyboardType(.numberPad)
+                                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(LPTheme.textPrimary)
+                                        .frame(width: 52)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.vertical, 4)
+                                        .liquidGlassCapsule(.clear, shadowRadius: 0)
+                                }
+                            }
+
+                            if discoveredHosts.isEmpty {
+                                Text("未在当前 Wi-Fi 网段（端口 \(scanPortText)）检测到运行中的 LanPlayer 主机，请确认电脑与手机在同一局域网或直接扫码连接。")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(LPTheme.textSecondary)
+                                    .padding(.vertical, 4)
+                            } else {
+                                ForEach(discoveredHosts) { host in
+                                    Button {
+                                        Haptics.medium()
+                                        addressInput = host.baseURL
+                                        Task { await app.connect(to: host.baseURL, displayName: "局域网主机 \(host.ip)") }
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "desktopcomputer")
+                                                .font(.system(size: 18))
+                                                .foregroundStyle(LPTheme.accentBright)
+                                                .frame(width: 38, height: 38)
+                                                .liquidGlass(.tinted(LPTheme.accent), in: Circle(), shadowRadius: 4)
+
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(host.baseURL)
+                                                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                                                    .foregroundStyle(LPTheme.textPrimary)
+                                                Text("LanPlayer v\(host.version.isEmpty ? "1.x" : host.version) · \(host.loginRequired ? "需要登录" : "支持访客")")
+                                                    .font(.system(size: 12))
+                                                    .foregroundStyle(LPTheme.textSecondary)
+                                            }
+                                            Spacer()
+                                            Image(systemName: "arrow.right.circle.fill")
+                                                .font(.system(size: 20))
+                                                .foregroundStyle(LPTheme.accentBright)
+                                        }
+                                        .padding(12)
+                                        .liquidGlassCard(.clear, cornerRadius: 16, shadowRadius: 4)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(18)
+                        .liquidGlassCard(.regular, cornerRadius: 22, shadowRadius: 16)
+                    }
+
+                    // 历史连接主机
+                    if !app.serverStore.servers.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("最近连接")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(LPTheme.textPrimary)
+
+                            ForEach(app.serverStore.servers) { server in
+                                HStack(spacing: 12) {
+                                    Button {
+                                        Haptics.light()
+                                        addressInput = server.baseURL
+                                        Task { await app.connect(to: server.baseURL, displayName: server.name) }
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: server.baseURL.hasPrefix("https") ? "globe" : "house.fill")
+                                                .font(.system(size: 16))
+                                                .foregroundStyle(LPTheme.accentBright)
+                                                .frame(width: 36, height: 36)
+                                                .liquidGlass(.clear, in: Circle(), shadowRadius: 4)
+
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(server.name)
+                                                    .font(.system(size: 15, weight: .semibold))
+                                                    .foregroundStyle(LPTheme.textPrimary)
+                                                    .lineLimit(1)
+                                                Text(server.baseURL)
+                                                    .font(.system(size: 12, design: .monospaced))
+                                                    .foregroundStyle(LPTheme.textSecondary)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer()
+                                        }
+                                    }
+
+                                    Button {
+                                        Haptics.light()
+                                        app.serverStore.remove(server)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                            .font(.system(size: 14))
+                                            .foregroundStyle(LPTheme.textSecondary)
+                                            .padding(8)
+                                    }
+                                }
+                                .padding(12)
+                                .liquidGlassCard(.clear, cornerRadius: 16, shadowRadius: 4)
+                            }
+                        }
+                        .padding(18)
+                        .liquidGlassCard(.regular, cornerRadius: 22, shadowRadius: 16)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 40)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .onAppear {
+            if addressInput.isEmpty, let first = app.serverStore.servers.first {
+                addressInput = first.baseURL
+            }
+        }
+        .sheet(isPresented: $showQRScanner) {
+            QRScannerSheet { code in
+                addressInput = code
+                Task { await app.connect(to: code) }
+            }
+        }
+    }
+
+    private func connectManual() {
+        let trimmed = addressInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Task { await app.connect(to: trimmed) }
+    }
+
+    private func scanLAN() {
+        let port = Int(scanPortText.trimmingCharacters(in: .whitespaces)) ?? 8098
+        let validPort = (1...65535).contains(port) ? port : 8098
+        isScanningLAN = true
+        Task {
+            let found = await lanScanner.scan(port: validPort)
+            discoveredHosts = found
+            hasScannedOnce = true
+            isScanningLAN = false
+            if !found.isEmpty {
+                Haptics.success()
+            }
+        }
+    }
+}
