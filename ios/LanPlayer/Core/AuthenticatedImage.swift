@@ -52,7 +52,7 @@ final class AuthenticatedImageCache {
     }
 }
 
-/// 鉴权异步封面/海报视图
+/// 鉴权异步封面/海报视图：严格锁定父容器几何边界，防止 .fill 图片撑爆网格或卡片排版
 struct AuthenticatedCoverView: View {
     @EnvironmentObject private var app: AppState
 
@@ -62,50 +62,49 @@ struct AuthenticatedCoverView: View {
     var placeholderIcon: String = "film"
 
     @State private var image: UIImage?
-    @State private var failed = false
 
     var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.11, green: 0.14, blue: 0.12),
-                    Color(red: 0.06, green: 0.08, blue: 0.07)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+        Color.clear
+            .overlay {
+                ZStack {
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.11, green: 0.17, blue: 0.15),
+                            Color(red: 0.06, green: 0.09, blue: 0.08)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
 
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
-                    .transition(.opacity.animation(.easeOut(duration: 0.22)))
-            } else {
-                Image(systemName: placeholderIcon)
-                    .font(.system(size: 26, weight: .light))
-                    .foregroundStyle(LPTheme.textSecondary.opacity(0.42))
+                    if let image {
+                        Image(uiImage: image)
+                            .resizable()
+                            .aspectRatio(contentMode: contentMode)
+                            .transition(.opacity.animation(.easeOut(duration: 0.2)))
+                    } else {
+                        Image(systemName: placeholderIcon)
+                            .font(.system(size: 26, weight: .light))
+                            .foregroundStyle(LPTheme.accent.opacity(0.40))
+                    }
+                }
             }
-        }
-        .clipped()
-        .task(id: "\(videoID)-\(coverVersion)-\(app.activeBaseURL ?? "")") {
-            guard coverVersion > 0 else {
-                image = nil
-                failed = true
-                return
+            .clipped()
+            .task(id: "\(videoID)-\(coverVersion)-\(app.activeBaseURL ?? "")") {
+                guard coverVersion > 0 else {
+                    image = nil
+                    return
+                }
+                guard let url = await app.api.coverURL(videoID: videoID, version: coverVersion) else {
+                    return
+                }
+                if let cached = AuthenticatedImageCache.shared.cached(for: url.absoluteString) {
+                    self.image = cached
+                    return
+                }
+                let loaded = await AuthenticatedImageCache.shared.load(url: url, api: app.api)
+                if !Task.isCancelled {
+                    self.image = loaded
+                }
             }
-            guard let url = await app.api.coverURL(videoID: videoID, version: coverVersion) else {
-                return
-            }
-            if let cached = AuthenticatedImageCache.shared.cached(for: url.absoluteString) {
-                self.image = cached
-                self.failed = false
-                return
-            }
-            let loaded = await AuthenticatedImageCache.shared.load(url: url, api: app.api)
-            if !Task.isCancelled {
-                self.image = loaded
-                self.failed = loaded == nil
-            }
-        }
     }
 }

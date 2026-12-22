@@ -52,11 +52,13 @@ struct AuthView: View {
                                 .font(.system(size: 14))
                                 .foregroundStyle(LPTheme.textPrimary)
                                 .multilineTextAlignment(.center)
-                            Button("重新检测") {
+                            Button {
                                 Task { await app.refreshSession() }
+                            } label: {
+                                Text("重新检测")
+                                    .padding(.horizontal, 26)
+                                    .frame(height: 44)
                             }
-                            .padding(.horizontal, 24)
-                            .frame(height: 44)
                             .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 14))
                         }
                         .padding(22)
@@ -80,7 +82,8 @@ struct AuthView: View {
                                     }
                                 }
                                 .padding(4)
-                                .liquidGlassCapsule(.clear, shadowRadius: 4)
+                                .background(Capsule().fill(Color.black.opacity(0.32)))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.9))
                             }
 
                             LiquidGlassField(icon: "person.fill") {
@@ -134,12 +137,12 @@ struct AuthView: View {
                             app.disconnectServer()
                         } label: {
                             Label("切换其他主机 (\(app.activeBaseURL ?? ""))", systemImage: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(LPTheme.textSecondary)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(LPTheme.cyan)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
                         }
-                        .buttonStyle(LiquidGlassButtonStyle(variant: .clear))
+                        .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), floating: true))
                     }
                 }
                 .padding(.horizontal, 20)
@@ -191,6 +194,7 @@ struct AuthView: View {
                     }
                 }
         }
+        .buttonStyle(.plain)
     }
 
     private func submit() {

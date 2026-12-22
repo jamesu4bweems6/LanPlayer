@@ -37,7 +37,7 @@ struct PlayerMenuOverlay: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(LPTheme.textPrimary)
                 Spacer()
-                GlassIconButton(systemName: "xmark", size: 32, iconSize: 13, variant: .clear) {
+                GlassIconButton(systemName: "xmark", size: 32, iconSize: 13, variant: .regular, floating: false) {
                     vm.closeMenu()
                 }
             }
@@ -165,9 +165,10 @@ struct PlayerMenuOverlay: View {
                                 .padding(.vertical, 6)
                                 .background(
                                     Capsule()
-                                        .fill(vm.subtitleSize == size ? LPTheme.accent : Color.white.opacity(0.10))
+                                        .fill(vm.subtitleSize == size ? LPTheme.accent : Color.white.opacity(0.14))
                                 )
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -437,6 +438,7 @@ struct PlayerMenuOverlay: View {
             .padding(.vertical, 12)
             .liquidGlassCard(isSelected ? .tinted(LPTheme.accent) : .clear, cornerRadius: 14, shadowRadius: 0)
         }
+        .buttonStyle(.plain)
         .disabled(disabled)
         .opacity(disabled ? 0.55 : 1)
     }

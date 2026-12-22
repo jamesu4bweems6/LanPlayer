@@ -21,9 +21,9 @@ struct SettingsView: View {
                         adminHostCard
                     }
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 16)
                 .padding(.top, 10)
-                .padding(.bottom, 110)
+                .padding(.bottom, 32)
             }
             .refreshable {
                 await app.syncLibraries(force: true)
@@ -47,11 +47,12 @@ struct SettingsView: View {
 
     private var accountCard: some View {
         HStack(spacing: 14) {
-            Image(systemName: app.user.admin ? "crown.fill" : (app.authenticated ? "person.fill" : "person.crop.circle.badge.questionmark"))
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(LPTheme.accentBright)
-                .frame(width: 48, height: 48)
-                .liquidGlass(.tinted(LPTheme.accent), in: Circle(), shadowRadius: 6)
+            TintedIconCircle(
+                systemName: app.user.admin ? "crown.fill" : (app.authenticated ? "person.fill" : "person.crop.circle.badge.questionmark"),
+                color: app.user.admin ? LPTheme.amber : (app.authenticated ? LPTheme.accentBright : LPTheme.cyan),
+                size: 48,
+                iconSize: 22
+            )
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(app.authenticated ? app.user.name : "访客")
@@ -98,7 +99,7 @@ struct SettingsView: View {
             HStack {
                 Label("已连接主机", systemImage: "server.rack")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(LPTheme.textPrimary)
+                    .foregroundStyle(LPTheme.cyan)
                 Spacer()
                 if !app.serverVersion.isEmpty {
                     GlassBadge(text: "v\(app.serverVersion)", tint: LPTheme.accentBright, variant: .tinted(LPTheme.accent))
@@ -115,11 +116,11 @@ struct SettingsView: View {
             } label: {
                 Label("切换 / 管理主机", systemImage: "arrow.triangle.2.circlepath")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(LPTheme.textPrimary)
+                    .foregroundStyle(LPTheme.cyan)
                     .frame(maxWidth: .infinity)
                     .frame(height: 42)
             }
-            .buttonStyle(LiquidGlassButtonStyle(variant: .clear, cornerRadius: 14))
+            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 14))
         }
         .padding(18)
         .liquidGlassCard(.regular, cornerRadius: 24, shadowRadius: 16)
@@ -131,7 +132,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             Label("播放体验", systemImage: "slider.horizontal.3")
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(LPTheme.textPrimary)
+                .foregroundStyle(LPTheme.accentBright)
 
             Toggle(isOn: $app.autoPlayNext) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -164,9 +165,10 @@ struct SettingsView: View {
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
                                 .background(
-                                    Capsule().fill(app.defaultSubtitleSize == size ? LPTheme.accent : Color.white.opacity(0.10))
+                                    Capsule().fill(app.defaultSubtitleSize == size ? LPTheme.accent : Color.white.opacity(0.14))
                                 )
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -189,11 +191,11 @@ struct SettingsView: View {
             } label: {
                 Label("清理本地封面缓存", systemImage: "sparkles")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(LPTheme.textSecondary)
+                    .foregroundStyle(LPTheme.amber)
                     .frame(maxWidth: .infinity)
                     .frame(height: 40)
             }
-            .buttonStyle(LiquidGlassButtonStyle(variant: .clear, cornerRadius: 14))
+            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.amber), cornerRadius: 14))
         }
         .padding(18)
         .liquidGlassCard(.regular, cornerRadius: 24, shadowRadius: 16)
@@ -206,7 +208,7 @@ struct SettingsView: View {
             HStack {
                 Label("主机服务状态", systemImage: "cpu")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(LPTheme.textPrimary)
+                    .foregroundStyle(LPTheme.indigo)
                 Spacer()
                 Button {
                     triggerRescan()

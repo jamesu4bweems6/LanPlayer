@@ -17,39 +17,39 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     topBrandHeader
-                        .padding(.horizontal, 18)
+                        .padding(.horizontal, 16)
 
                     if app.scan.running {
                         ScanProgressBanner(scan: app.scan)
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, 16)
                     }
 
                     if let errorMessage, home == nil {
                         errorPanel(errorMessage)
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, 16)
                     } else if let home {
                         if home.libraries.isEmpty {
                             emptyLibraryState
-                                .padding(.horizontal, 18)
+                                .padding(.horizontal, 16)
                         } else {
                             // 1. 我的媒体
                             VStack(alignment: .leading, spacing: 12) {
                                 GlassSectionHeader(title: "我的媒体", actionTitle: "全部") {
                                     onSelectTab(.libraries)
                                 }
-                                .padding(.horizontal, 18)
+                                .padding(.horizontal, 16)
 
                                 ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 12) {
+                                    LazyHStack(spacing: 12) {
                                         ForEach(home.libraries) { lib in
                                             NavigationLink(value: lib) {
                                                 LibraryGlassTile(library: lib)
-                                                    .frame(width: 172)
+                                                    .frame(width: 168)
                                             }
                                             .buttonStyle(.plain)
                                         }
                                     }
-                                    .padding(.horizontal, 18)
+                                    .padding(.horizontal, 16)
                                 }
                             }
 
@@ -59,17 +59,17 @@ struct HomeView: View {
                                     GlassSectionHeader(title: "继续观看", actionTitle: "记录") {
                                         onSelectTab(.collections)
                                     }
-                                    .padding(.horizontal, 18)
+                                    .padding(.horizontal, 16)
 
                                     ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 14) {
+                                        LazyHStack(spacing: 14) {
                                             ForEach(home.continueWatching) { video in
                                                 Button {
                                                     Haptics.medium()
                                                     app.play(videoID: video.id, startAtZero: false)
                                                 } label: {
                                                     VideoGlassCard(video: video, isPoster: false, showResumeBadge: true)
-                                                        .frame(width: 248)
+                                                        .frame(width: 244)
                                                 }
                                                 .buttonStyle(.plain)
                                                 .contextMenu {
@@ -91,7 +91,7 @@ struct HomeView: View {
                                                 }
                                             }
                                         }
-                                        .padding(.horizontal, 18)
+                                        .padding(.horizontal, 16)
                                     }
                                 }
                             }
@@ -102,19 +102,19 @@ struct HomeView: View {
                                     GlassSectionHeader(title: "我的收藏", actionTitle: "查看") {
                                         onSelectTab(.collections)
                                     }
-                                    .padding(.horizontal, 18)
+                                    .padding(.horizontal, 16)
 
                                     ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 14) {
+                                        LazyHStack(spacing: 14) {
                                             ForEach(home.favorites) { video in
                                                 NavigationLink(value: video) {
                                                     VideoGlassCard(video: video, isPoster: false)
-                                                        .frame(width: 224)
+                                                        .frame(width: 220)
                                                 }
                                                 .buttonStyle(.plain)
                                             }
                                         }
-                                        .padding(.horizontal, 18)
+                                        .padding(.horizontal, 16)
                                     }
                                 }
                             }
@@ -125,37 +125,39 @@ struct HomeView: View {
                                     let usePoster = (lib.kind == "movie")
                                     VStack(alignment: .leading, spacing: 12) {
                                         NavigationLink(value: lib) {
-                                            HStack {
+                                            HStack(spacing: 10) {
                                                 Text("最近添加 · \(lib.name)")
-                                                    .font(.system(size: 20, weight: .bold))
+                                                    .font(.system(size: 19, weight: .bold))
                                                     .foregroundStyle(LPTheme.textPrimary)
-                                                Spacer()
+                                                    .lineLimit(1)
+                                                Spacer(minLength: 8)
                                                 HStack(spacing: 3) {
                                                     Text("更多")
                                                     Image(systemName: "chevron.right")
-                                                        .font(.system(size: 11, weight: .bold))
+                                                        .font(.system(size: 10.5, weight: .bold))
                                                 }
-                                                .font(.system(size: 13, weight: .semibold))
+                                                .font(.system(size: 12.5, weight: .semibold))
                                                 .foregroundStyle(LPTheme.accentBright)
                                                 .padding(.horizontal, 11)
                                                 .padding(.vertical, 5)
-                                                .liquidGlassCapsule(.clear, shadowRadius: 4)
+                                                .background(Capsule().fill(LPTheme.accent.opacity(0.16)))
+                                                .overlay(Capsule().stroke(LPTheme.accent.opacity(0.45), lineWidth: 0.9))
                                             }
                                         }
                                         .buttonStyle(.plain)
-                                        .padding(.horizontal, 18)
+                                        .padding(.horizontal, 16)
 
                                         ScrollView(.horizontal, showsIndicators: false) {
-                                            HStack(spacing: 14) {
+                                            LazyHStack(spacing: 12) {
                                                 ForEach(items) { video in
                                                     NavigationLink(value: video) {
                                                         VideoGlassCard(video: video, isPoster: usePoster)
-                                                            .frame(width: usePoster ? 142 : 220)
+                                                            .frame(width: usePoster ? 136 : 216)
                                                     }
                                                     .buttonStyle(.plain)
                                                 }
                                             }
-                                            .padding(.horizontal, 18)
+                                            .padding(.horizontal, 16)
                                         }
                                     }
                                 }
@@ -163,18 +165,18 @@ struct HomeView: View {
                         }
                     } else if isLoading {
                         homeSkeleton
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, 16)
                     }
                 }
-                .padding(.top, 10)
-                .padding(.bottom, 110)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
             }
             .refreshable {
                 await app.syncLibraries(force: true)
                 await loadHome()
             }
         }
-        .navigationBarHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $contextDetailVideo) { video in
             VideoDetailView(videoID: video.id, initialVideo: video)
         }
@@ -187,14 +189,14 @@ struct HomeView: View {
         HStack(spacing: 12) {
             LanPlayerLogoMark(size: 36)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("LanPlayer")
                     .font(.system(size: 22, weight: .bold, design: .rounded))
                     .foregroundStyle(LPTheme.textPrimary)
                 if let host = app.serverStore.activeServer?.hostDisplay {
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(LPTheme.accent)
+                            .fill(LPTheme.accentBright)
                             .frame(width: 6, height: 6)
                         Text(host)
                             .font(.system(size: 11.5, weight: .medium, design: .monospaced))
@@ -204,16 +206,17 @@ struct HomeView: View {
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 8)
 
             if app.authenticated {
                 Button {
+                    Haptics.light()
                     onSelectTab(.settings)
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: app.user.admin ? "crown.fill" : "person.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(LPTheme.accentBright)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(app.user.admin ? LPTheme.amber : LPTheme.accentBright)
                         Text(app.user.name)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(LPTheme.textPrimary)
@@ -222,27 +225,25 @@ struct HomeView: View {
                     .padding(.horizontal, 13)
                     .frame(height: 36)
                 }
-                .buttonStyle(LiquidGlassButtonStyle(variant: .regular))
+                .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent), floating: true))
             } else {
                 Button {
+                    Haptics.light()
                     app.showAuthSheet = true
                 } label: {
                     Label("登录", systemImage: "person.badge.key.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(LPTheme.accentBright)
+                        .font(.system(size: 13, weight: .bold))
                         .padding(.horizontal, 14)
                         .frame(height: 36)
                 }
-                .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent)))
+                .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 18))
             }
         }
     }
 
     private var emptyLibraryState: some View {
         VStack(spacing: 14) {
-            Image(systemName: "film.stack")
-                .font(.system(size: 40))
-                .foregroundStyle(LPTheme.accentBright)
+            TintedIconCircle(systemName: "film.stack", color: LPTheme.accentBright, size: 64, iconSize: 28)
             Text("暂无可访问的媒体库")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(LPTheme.textPrimary)
@@ -253,10 +254,14 @@ struct HomeView: View {
                 .foregroundStyle(LPTheme.textSecondary)
                 .multilineTextAlignment(.center)
             if !app.authenticated {
-                Button("登录账户") { app.showAuthSheet = true }
-                    .padding(.horizontal, 24)
-                    .frame(height: 44)
-                    .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 16))
+                Button {
+                    app.showAuthSheet = true
+                } label: {
+                    Text("登录账户")
+                        .padding(.horizontal, 28)
+                        .frame(height: 44)
+                }
+                .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 16))
             }
         }
         .padding(28)
@@ -266,19 +271,21 @@ struct HomeView: View {
 
     private func errorPanel(_ message: String) -> some View {
         VStack(spacing: 14) {
-            Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 34))
-                .foregroundStyle(LPTheme.danger)
+            TintedIconCircle(systemName: "wifi.exclamationmark", color: LPTheme.danger, size: 58, iconSize: 26)
             Text(message)
                 .font(.system(size: 14))
                 .foregroundStyle(LPTheme.textPrimary)
                 .multilineTextAlignment(.center)
-            Button("重新加载") {
+            Button {
                 Task { await loadHome() }
+            } label: {
+                Text("重新加载")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(LPTheme.accentBright)
+                    .padding(.horizontal, 24)
+                    .frame(height: 42)
             }
-            .padding(.horizontal, 22)
-            .frame(height: 42)
-            .buttonStyle(LiquidGlassButtonStyle(variant: .regular))
+            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent), cornerRadius: 14))
         }
         .padding(24)
         .frame(maxWidth: .infinity)
@@ -288,20 +295,20 @@ struct HomeView: View {
     private var homeSkeleton: some View {
         VStack(alignment: .leading, spacing: 18) {
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color.white.opacity(0.08))
+                .fill(LPTheme.accent.opacity(0.14))
                 .frame(width: 110, height: 22)
             HStack(spacing: 12) {
                 ForEach(0..<2, id: \.self) { _ in
                     RoundedRectangle(cornerRadius: 20)
-                        .fill(Color.white.opacity(0.07))
-                        .frame(height: 116)
+                        .fill(Color.white.opacity(0.08))
+                        .frame(height: 112)
                 }
             }
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color.white.opacity(0.08))
+                .fill(LPTheme.accent.opacity(0.14))
                 .frame(width: 140, height: 22)
             RoundedRectangle(cornerRadius: 18)
-                .fill(Color.white.opacity(0.07))
+                .fill(Color.white.opacity(0.08))
                 .frame(height: 160)
         }
     }

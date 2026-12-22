@@ -39,11 +39,13 @@ struct CollectionsView: View {
                         .font(.system(size: 13.5))
                         .foregroundStyle(LPTheme.textSecondary)
                         .multilineTextAlignment(.center)
-                    Button("登录账户") {
+                    Button {
                         app.showAuthSheet = true
+                    } label: {
+                        Text("登录账户")
+                            .padding(.horizontal, 28)
+                            .frame(height: 46)
                     }
-                    .padding(.horizontal, 26)
-                    .frame(height: 46)
                     .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 16))
                 }
                 .padding(26)
@@ -71,6 +73,7 @@ struct CollectionsView: View {
                                             if selected { Capsule().fill(LPTheme.brandGradient) }
                                         }
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                         .padding(4)
@@ -95,11 +98,11 @@ struct CollectionsView: View {
                                 } label: {
                                     Label("随机播放", systemImage: "shuffle")
                                         .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundStyle(LPTheme.textPrimary)
+                                        .foregroundStyle(LPTheme.cyan)
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 38)
                                 }
-                                .buttonStyle(LiquidGlassButtonStyle(variant: .regular, cornerRadius: 13))
+                                .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 13))
                             }
                         }
 
@@ -143,8 +146,10 @@ struct CollectionsView: View {
                                                     .font(.system(size: 10, weight: .bold))
                                                     .foregroundStyle(.white)
                                                     .padding(7)
-                                                    .liquidGlass(.clear, in: Circle(), shadowRadius: 4)
+                                                    .background(Circle().fill(Color.black.opacity(0.68)))
+                                                    .overlay(Circle().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
                                             }
+                                            .buttonStyle(.plain)
                                             .padding(8)
                                         }
                                     }
@@ -166,9 +171,9 @@ struct CollectionsView: View {
                             .padding(.vertical, 14)
                         }
                     }
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 16)
                     .padding(.top, 10)
-                    .padding(.bottom, 110)
+                    .padding(.bottom, 32)
                 }
                 .refreshable {
                     await load(append: false)

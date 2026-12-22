@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 媒体库浏览页：支持 PIN 解锁/重锁、全部/文件夹视图、目录面包屑、排序/状态筛选与连播队列启动
+/// 媒体库浏览页：宽敞不拥挤的两行工具栏、着色分段与菜单、PIN 解锁、文件夹面包屑与分页网格
 struct LibraryBrowseView: View {
     @EnvironmentObject private var app: AppState
 
@@ -67,27 +67,26 @@ struct LibraryBrowseView: View {
     private var browseContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                // 视图模式 & 排序筛选液态工具栏
+                // 顶部控制区（分两行防止窄屏挤压截断）
                 VStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        // 全部 / 文件夹 分段胶囊
-                        HStack(spacing: 4) {
-                            segmentChip(title: "全部", icon: "square.grid.2x2", selected: !folderMode) {
-                                folderMode = false
-                                currentFolder = ""
-                                sort = .added
-                            }
-                            segmentChip(title: "文件夹", icon: "folder", selected: folderMode) {
-                                folderMode = true
-                                currentFolder = ""
-                                sort = .title
-                            }
+                    // 行 1：全部 / 文件夹 整宽分段切换
+                    HStack(spacing: 6) {
+                        segmentChip(title: "全部影片", icon: "square.grid.2x2.fill", selected: !folderMode) {
+                            folderMode = false
+                            currentFolder = ""
+                            sort = .added
                         }
-                        .padding(3)
-                        .liquidGlassCapsule(.clear, shadowRadius: 4)
+                        segmentChip(title: "文件夹视图", icon: "folder.fill", selected: folderMode) {
+                            folderMode = true
+                            currentFolder = ""
+                            sort = .title
+                        }
+                    }
+                    .padding(4)
+                    .liquidGlassCapsule(.regular, shadowRadius: 8)
 
-                        Spacer()
-
+                    // 行 2：筛选、排序与总数
+                    HStack(spacing: 8) {
                         if !folderMode && app.authenticated {
                             Menu {
                                 ForEach(WatchFilter.allCases) { f in
@@ -102,15 +101,16 @@ struct LibraryBrowseView: View {
                                     }
                                 }
                             } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "line.3.horizontal.decrease.circle")
-                                    Text(filter == .all ? "筛选" : filter.title)
+                                HStack(spacing: 5) {
+                                    Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                                    Text(filter == .all ? "全部状态" : filter.title)
+                                        .lineLimit(1)
                                 }
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(filter == .all ? LPTheme.textPrimary : LPTheme.accentBright)
-                                .padding(.horizontal, 11)
-                                .frame(height: 34)
-                                .liquidGlassCapsule(filter == .all ? .clear : .tinted(LPTheme.accent), shadowRadius: 4)
+                                .padding(.horizontal, 12)
+                                .frame(height: 36)
+                                .liquidGlassCapsule(filter == .all ? .regular : .tinted(LPTheme.accent), shadowRadius: 4)
                             }
                         }
 
@@ -127,19 +127,27 @@ struct LibraryBrowseView: View {
                                 }
                             }
                         } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.up.arrow.down")
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.up.arrow.down.circle.fill")
+                                    .foregroundStyle(LPTheme.cyan)
                                 Text(sort.title)
+                                    .lineLimit(1)
                             }
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(LPTheme.textPrimary)
-                            .padding(.horizontal, 11)
-                            .frame(height: 34)
-                            .liquidGlassCapsule(.clear, shadowRadius: 4)
+                            .padding(.horizontal, 12)
+                            .frame(height: 36)
+                            .liquidGlassCapsule(.tinted(LPTheme.cyan.opacity(0.65)), shadowRadius: 4)
+                        }
+
+                        Spacer(minLength: 4)
+
+                        if let count = library?.count {
+                            GlassBadge(text: "共 \(count) 项", tint: LPTheme.textSecondary, variant: .regular)
                         }
                     }
 
-                    // 顺序播放 / 随机播放
+                    // 行 3：顺序播放 / 随机播放
                     if !videos.isEmpty || !folders.isEmpty {
                         HStack(spacing: 10) {
                             Button {
@@ -147,27 +155,27 @@ struct LibraryBrowseView: View {
                                 launchQueue(shuffled: false)
                             } label: {
                                 Label("顺序播放", systemImage: "play.fill")
-                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .font(.system(size: 14, weight: .bold))
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 38)
+                                    .frame(height: 40)
                             }
-                            .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 13))
+                            .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 14))
 
                             Button {
                                 Haptics.light()
                                 launchQueue(shuffled: true)
                             } label: {
                                 Label("随机播放", systemImage: "shuffle")
-                                    .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(LPTheme.textPrimary)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(LPTheme.cyan)
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 38)
+                                    .frame(height: 40)
                             }
-                            .buttonStyle(LiquidGlassButtonStyle(variant: .regular, cornerRadius: 13))
+                            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 14))
                         }
                     }
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 16)
 
                 // 文件夹面包屑
                 if folderMode {
@@ -181,21 +189,25 @@ struct LibraryBrowseView: View {
                                     Label("上级", systemImage: "arrow.uturn.backward")
                                         .font(.system(size: 12.5, weight: .semibold))
                                         .foregroundStyle(LPTheme.accentBright)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .liquidGlassCapsule(.tinted(LPTheme.accent), shadowRadius: 0)
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 6)
+                                        .background(Capsule().fill(LPTheme.accent.opacity(0.22)))
+                                        .overlay(Capsule().stroke(LPTheme.accent.opacity(0.55), lineWidth: 0.9))
                                 }
+                                .buttonStyle(.plain)
                             }
+
                             Button {
                                 currentFolder = ""
                             } label: {
                                 Text("根目录")
-                                    .font(.system(size: 13, weight: breadcrumbs.isEmpty ? .bold : .medium))
+                                    .font(.system(size: 12.5, weight: breadcrumbs.isEmpty ? .bold : .medium))
                                     .foregroundStyle(breadcrumbs.isEmpty ? LPTheme.accentBright : LPTheme.textSecondary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .liquidGlassCapsule(.clear, shadowRadius: 0)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
+                                    .liquidGlassCapsule(.regular, shadowRadius: 0)
                             }
+                            .buttonStyle(.plain)
 
                             ForEach(Array(breadcrumbs.enumerated()), id: \.offset) { idx, part in
                                 Image(systemName: "chevron.right")
@@ -207,15 +219,16 @@ struct LibraryBrowseView: View {
                                     currentFolder = target
                                 } label: {
                                     Text(part)
-                                        .font(.system(size: 13, weight: isLast ? .bold : .medium))
+                                        .font(.system(size: 12.5, weight: isLast ? .bold : .medium))
                                         .foregroundStyle(isLast ? LPTheme.accentBright : LPTheme.textSecondary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .liquidGlassCapsule(.clear, shadowRadius: 0)
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 6)
+                                        .liquidGlassCapsule(isLast ? .tinted(LPTheme.accent) : .regular, shadowRadius: 0)
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .padding(.horizontal, 18)
+                        .padding(.horizontal, 16)
                     }
                 }
 
@@ -228,11 +241,7 @@ struct LibraryBrowseView: View {
                                 currentFolder = currentFolder.isEmpty ? dir.name : "\(currentFolder)/\(dir.name)"
                             } label: {
                                 HStack(spacing: 12) {
-                                    Image(systemName: "folder.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundStyle(LPTheme.accentBright)
-                                        .frame(width: 38, height: 38)
-                                        .liquidGlass(.tinted(LPTheme.accent), in: Circle(), shadowRadius: 4)
+                                    TintedIconCircle(systemName: "folder.fill", color: LPTheme.accentBright, size: 40, iconSize: 18)
 
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(dir.name)
@@ -246,14 +255,15 @@ struct LibraryBrowseView: View {
                                     Spacer()
                                     Image(systemName: "chevron.right")
                                         .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(LPTheme.textSecondary)
+                                        .foregroundStyle(LPTheme.accentBright.opacity(0.8))
                                 }
                                 .padding(12)
                                 .liquidGlassCard(.regular, cornerRadius: 18, shadowRadius: 8)
                             }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 16)
                 }
 
                 // 视频网格
@@ -262,18 +272,23 @@ struct LibraryBrowseView: View {
                         Text(errorMessage)
                             .font(.system(size: 14))
                             .foregroundStyle(LPTheme.danger)
-                        Button("重试") { Task { await loadVideos(append: false) } }
-                            .padding(.horizontal, 20)
-                            .frame(height: 38)
-                            .buttonStyle(LiquidGlassButtonStyle(variant: .regular))
+                            .multilineTextAlignment(.center)
+                        Button {
+                            Task { await loadVideos(append: false) }
+                        } label: {
+                            Text("重试")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(LPTheme.accentBright)
+                                .padding(.horizontal, 22)
+                                .frame(height: 40)
+                        }
+                        .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent), cornerRadius: 14))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 44)
                 } else if videos.isEmpty && folders.isEmpty && !isLoading {
                     VStack(spacing: 10) {
-                        Image(systemName: "film")
-                            .font(.system(size: 36))
-                            .foregroundStyle(LPTheme.textSecondary.opacity(0.6))
+                        TintedIconCircle(systemName: "film", color: LPTheme.textSecondary, size: 54, iconSize: 22)
                         Text(filter != .all ? "没有符合当前筛选条件的视频" : "此目录下还没有视频")
                             .font(.system(size: 14))
                             .foregroundStyle(LPTheme.textSecondary)
@@ -282,10 +297,10 @@ struct LibraryBrowseView: View {
                     .padding(.vertical, 52)
                 } else if !videos.isEmpty {
                     let gridColumns = usePosterGrid
-                        ? [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-                        : [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
+                        ? [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+                        : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
-                    LazyVGrid(columns: gridColumns, spacing: 16) {
+                    LazyVGrid(columns: gridColumns, spacing: 14) {
                         ForEach(videos) { item in
                             NavigationLink(value: item) {
                                 VideoGlassCard(video: item, isPoster: usePosterGrid)
@@ -298,7 +313,7 @@ struct LibraryBrowseView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 18)
+                    .padding(.horizontal, 16)
                 }
 
                 if isLoading {
@@ -311,7 +326,7 @@ struct LibraryBrowseView: View {
                 }
             }
             .padding(.top, 10)
-            .padding(.bottom, 110)
+            .padding(.bottom, 32)
         }
         .refreshable {
             await loadVideos(append: false)
@@ -322,9 +337,7 @@ struct LibraryBrowseView: View {
 
     private func unlockPanel(_ lib: LibraryItem) -> some View {
         VStack(spacing: 18) {
-            Image(systemName: "lock.shield.fill")
-                .font(.system(size: 42))
-                .foregroundStyle(LPTheme.accentBright)
+            TintedIconCircle(systemName: "lock.shield.fill", color: LPTheme.amber, size: 68, iconSize: 30)
 
             VStack(spacing: 6) {
                 Text("解锁「\(lib.name)」")
@@ -336,7 +349,7 @@ struct LibraryBrowseView: View {
                     .multilineTextAlignment(.center)
             }
 
-            LiquidGlassField(icon: "number.square.fill") {
+            LiquidGlassField(icon: "number.square.fill", iconColor: LPTheme.amber) {
                 SecureField("输入 4 至 8 位数字 PIN", text: $pinInput)
                     .keyboardType(.numberPad)
                     .submitLabel(.done)
@@ -364,26 +377,29 @@ struct LibraryBrowseView: View {
             .opacity((isUnlocking || pinInput.count < 4) ? 0.55 : 1)
         }
         .padding(24)
-        .liquidGlassCard(.regular, cornerRadius: 26, shadowRadius: 22)
-        .padding(.horizontal, 22)
+        .liquidGlassCard(.regular, cornerRadius: 26, shadowRadius: 20)
+        .padding(.horizontal, 20)
     }
 
     private func segmentChip(title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.selection()
-            action()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                action()
+            }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
-                Text(title).font(.system(size: 13, weight: .semibold))
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 12.5, weight: .semibold))
+                Text(title).font(.system(size: 13.5, weight: .semibold))
             }
             .foregroundStyle(selected ? LPTheme.accentInk : LPTheme.textSecondary)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
+            .frame(maxWidth: .infinity)
+            .frame(height: 36)
             .background {
                 if selected { Capsule().fill(LPTheme.brandGradient) }
             }
         }
+        .buttonStyle(.plain)
     }
 
     private func loadVideos(append: Bool) async {

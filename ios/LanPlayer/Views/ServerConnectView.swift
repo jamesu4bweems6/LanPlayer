@@ -96,40 +96,38 @@ struct ServerConnectView: View {
                         .disabled(addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .opacity(addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
 
-                        LiquidGlassContainer(spacing: 10) {
-                            HStack(spacing: 10) {
-                                Button {
-                                    Haptics.light()
-                                    showQRScanner = true
-                                } label: {
-                                    Label("扫码连接", systemImage: "qrcode.viewfinder")
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(LPTheme.textPrimary)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 44)
-                                }
-                                .buttonStyle(LiquidGlassButtonStyle(variant: .clear, cornerRadius: 14))
-
-                                Button {
-                                    Haptics.light()
-                                    scanLAN()
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        if isScanningLAN {
-                                            ProgressView().tint(LPTheme.accentBright).scaleEffect(0.8)
-                                        } else {
-                                            Image(systemName: "dot.radiowaves.left.and.right")
-                                        }
-                                        Text(isScanningLAN ? "扫描中…" : "发现局域网")
-                                    }
+                        HStack(spacing: 10) {
+                            Button {
+                                Haptics.light()
+                                showQRScanner = true
+                            } label: {
+                                Label("扫码连接", systemImage: "qrcode.viewfinder")
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(LPTheme.accentBright)
+                                    .foregroundStyle(LPTheme.cyan)
                                     .frame(maxWidth: .infinity)
                                     .frame(height: 44)
-                                }
-                                .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent), cornerRadius: 14))
-                                .disabled(isScanningLAN)
                             }
+                            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 14))
+
+                            Button {
+                                Haptics.light()
+                                scanLAN()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isScanningLAN {
+                                        ProgressView().tint(LPTheme.accentBright).scaleEffect(0.8)
+                                    } else {
+                                        Image(systemName: "dot.radiowaves.left.and.right")
+                                    }
+                                    Text(isScanningLAN ? "扫描中…" : "发现局域网")
+                                }
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(LPTheme.accentBright)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 44)
+                            }
+                            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent), cornerRadius: 14))
+                            .disabled(isScanningLAN)
                         }
 
                         // 可展开的高级连接选项（自签证书 / 绕过代理）
@@ -223,11 +221,7 @@ struct ServerConnectView: View {
                                         Task { await app.connect(to: host.baseURL, displayName: "局域网主机 \(host.ip)") }
                                     } label: {
                                         HStack(spacing: 12) {
-                                            Image(systemName: "desktopcomputer")
-                                                .font(.system(size: 18))
-                                                .foregroundStyle(LPTheme.accentBright)
-                                                .frame(width: 38, height: 38)
-                                                .liquidGlass(.tinted(LPTheme.accent), in: Circle(), shadowRadius: 4)
+                                            TintedIconCircle(systemName: "desktopcomputer", color: LPTheme.accentBright, size: 38, iconSize: 17)
 
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(host.baseURL)
@@ -243,8 +237,10 @@ struct ServerConnectView: View {
                                                 .foregroundStyle(LPTheme.accentBright)
                                         }
                                         .padding(12)
-                                        .liquidGlassCard(.clear, cornerRadius: 16, shadowRadius: 4)
+                                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.28)))
+                                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(LPTheme.accent.opacity(0.32), lineWidth: 0.9))
                                     }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
@@ -267,11 +263,12 @@ struct ServerConnectView: View {
                                         Task { await app.connect(to: server.baseURL, displayName: server.name) }
                                     } label: {
                                         HStack(spacing: 12) {
-                                            Image(systemName: server.baseURL.hasPrefix("https") ? "globe" : "house.fill")
-                                                .font(.system(size: 16))
-                                                .foregroundStyle(LPTheme.accentBright)
-                                                .frame(width: 36, height: 36)
-                                                .liquidGlass(.clear, in: Circle(), shadowRadius: 4)
+                                            TintedIconCircle(
+                                                systemName: server.baseURL.hasPrefix("https") ? "globe" : "house.fill",
+                                                color: server.baseURL.hasPrefix("https") ? LPTheme.indigo : LPTheme.accentBright,
+                                                size: 38,
+                                                iconSize: 16
+                                            )
 
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(server.name)
@@ -286,6 +283,7 @@ struct ServerConnectView: View {
                                             Spacer()
                                         }
                                     }
+                                    .buttonStyle(.plain)
 
                                     Button {
                                         Haptics.light()
@@ -293,12 +291,14 @@ struct ServerConnectView: View {
                                     } label: {
                                         Image(systemName: "trash")
                                             .font(.system(size: 14))
-                                            .foregroundStyle(LPTheme.textSecondary)
+                                            .foregroundStyle(LPTheme.danger.opacity(0.85))
                                             .padding(8)
                                     }
+                                    .buttonStyle(.plain)
                                 }
                                 .padding(12)
-                                .liquidGlassCard(.clear, cornerRadius: 16, shadowRadius: 4)
+                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.28)))
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.16), lineWidth: 0.9))
                             }
                         }
                         .padding(18)

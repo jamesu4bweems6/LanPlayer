@@ -27,10 +27,14 @@ struct QRScannerSheet: View {
                         .foregroundStyle(LPTheme.textSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 28)
-                    Button("返回") { dismiss() }
-                        .padding(.horizontal, 24)
-                        .frame(height: 44)
-                        .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 22))
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("返回")
+                            .padding(.horizontal, 28)
+                            .frame(height: 44)
+                    }
+                    .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 22))
                 }
                 .padding(24)
                 .liquidGlassCard(.regular, cornerRadius: 26)

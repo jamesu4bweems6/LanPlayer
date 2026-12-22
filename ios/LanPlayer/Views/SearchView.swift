@@ -59,9 +59,9 @@ struct SearchView: View {
                         } label: {
                             Image(systemName: "arrow.up.arrow.down")
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(LPTheme.textPrimary)
+                                .foregroundStyle(LPTheme.cyan)
                                 .frame(width: 50, height: 50)
-                                .liquidGlassCard(.regular, cornerRadius: 16, shadowRadius: 8)
+                                .liquidGlassCard(.tinted(LPTheme.cyan), cornerRadius: 15, shadowRadius: 6)
                         }
                     }
 
@@ -84,11 +84,11 @@ struct SearchView: View {
                             } label: {
                                 Label("随机播放", systemImage: "shuffle")
                                     .font(.system(size: 13.5, weight: .semibold))
-                                    .foregroundStyle(LPTheme.textPrimary)
+                                    .foregroundStyle(LPTheme.cyan)
                                     .frame(maxWidth: .infinity)
                                     .frame(height: 38)
                             }
-                            .buttonStyle(LiquidGlassButtonStyle(variant: .regular, cornerRadius: 13))
+                            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 13))
                         }
                     }
 
@@ -145,9 +145,9 @@ struct SearchView: View {
                         .padding(.vertical, 14)
                     }
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 16)
                 .padding(.top, 10)
-                .padding(.bottom, 110)
+                .padding(.bottom, 32)
             }
             .scrollDismissesKeyboard(.interactively)
         }

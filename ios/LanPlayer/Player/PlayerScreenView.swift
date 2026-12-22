@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 全屏原生液态玻璃播放器页面
+/// 全屏原生液态玻璃播放器页面（横竖屏自适应防挤压排版 + 高对比度彩色悬浮控件）
 struct PlayerScreenView: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
@@ -34,7 +34,7 @@ struct PlayerScreenView: View {
                 PlayerGestureRepresentable(viewModel: vm)
                     .ignoresSafeArea()
 
-                // 3. 悬浮液态玻璃字幕层（自动避让底部控制栏）
+                // 3. 高对比度字幕层（自动避让底部控制栏）
                 if !vm.activeCaptionText.isEmpty {
                     VStack {
                         Spacer()
@@ -42,33 +42,40 @@ struct PlayerScreenView: View {
                             .font(.system(size: vm.subtitleSize.fontSize, weight: .semibold))
                             .foregroundStyle(.white)
                             .multilineTextAlignment(.center)
-                            .shadow(color: .black.opacity(0.85), radius: 3, y: 1)
+                            .shadow(color: .black.opacity(0.9), radius: 2, y: 1)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
-                            .liquidGlassCard(.clear, cornerRadius: 14, shadowRadius: 10)
-                            .padding(.horizontal, 28)
-                            .padding(.bottom, showChrome ? (isLandscape ? 128 : 168) : (isLandscape ? 26 : 56))
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(Color.black.opacity(0.70))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Color.white.opacity(0.18), lineWidth: 0.7)
+                            )
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, showChrome ? (isLandscape ? 132 : 186) : (isLandscape ? 24 : 52))
                             .animation(.easeInOut(duration: 0.22), value: showChrome)
                     }
                     .allowsHitTesting(false)
                 }
 
-                // 4. 控制栏上下柔光渐变遮罩（提升玻璃文字可读性）
+                // 4. 控制栏上下暗渐变保护层
                 if showChrome {
                     VStack(spacing: 0) {
                         LinearGradient(
-                            colors: [Color.black.opacity(0.68), .clear],
+                            colors: [Color.black.opacity(0.75), .clear],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: isLandscape ? 112 : 140)
+                        .frame(height: isLandscape ? 116 : 148)
                         Spacer()
                         LinearGradient(
-                            colors: [.clear, Color.black.opacity(0.76)],
+                            colors: [.clear, Color.black.opacity(0.84)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
-                        .frame(height: isLandscape ? 160 : 210)
+                        .frame(height: isLandscape ? 172 : 230)
                     }
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
@@ -82,12 +89,12 @@ struct PlayerScreenView: View {
                         Spacer()
                         bottomGlassDock(isLandscape: isLandscape)
                     }
-                    .padding(.horizontal, isLandscape ? 18 : 14)
+                    .padding(.horizontal, isLandscape ? 16 : 14)
                     .padding(.vertical, isLandscape ? 10 : 8)
-                    .transition(.opacity.combined(with: .scale(scale: 0.99)))
+                    .transition(.opacity)
                 }
 
-                // 6. 中心状态反馈层（加载动画、倍速胶囊、手势提示、亮度/音量 HUD、错误重试）
+                // 6. 中心状态反馈层
                 centerFeedbackLayer
 
                 // 7. 片尾 5 秒自动连播倒计时玻璃卡
@@ -123,25 +130,25 @@ struct PlayerScreenView: View {
         }
     }
 
-    // MARK: - Top Liquid Glass Bar
+    // MARK: - Top Liquid Glass Bar (竖屏精简保标题宽度，横屏全功能展开)
 
     private func topGlassBar(isLandscape: Bool) -> some View {
         LiquidGlassContainer(spacing: 10) {
-            HStack(spacing: 10) {
-                GlassIconButton(systemName: "chevron.backward", size: 40, iconSize: 17, variant: .clear) {
+            HStack(spacing: 8) {
+                GlassIconButton(systemName: "chevron.backward", size: 40, iconSize: 17, variant: .regular, floating: true) {
                     closePlayer()
                 }
 
                 // 标题与当前流状态胶囊
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(vm.item?.title ?? "正在准备播放…")
-                            .font(.system(size: isLandscape ? 15 : 14, weight: .semibold))
+                            .font(.system(size: isLandscape ? 15 : 14, weight: .bold))
                             .foregroundStyle(LPTheme.textPrimary)
                             .lineLimit(1)
 
                         HStack(spacing: 6) {
-                            if let folder = vm.item?.lastFolderName {
+                            if let folder = vm.item?.lastFolderName, isLandscape {
                                 Text(folder)
                                     .font(.system(size: 11))
                                     .foregroundStyle(LPTheme.textSecondary)
@@ -149,11 +156,12 @@ struct PlayerScreenView: View {
                             }
                             if !vm.activeModeBadge.isEmpty {
                                 Text(vm.activeModeBadge)
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(LPTheme.accentBright)
                                     .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(LPTheme.accent.opacity(0.18)))
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(LPTheme.accent.opacity(0.24)))
+                                    .overlay(Capsule().stroke(LPTheme.accent.opacity(0.5), lineWidth: 0.6))
                             }
                         }
                     }
@@ -161,44 +169,49 @@ struct PlayerScreenView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 40)
-                .liquidGlassCapsule(.clear, shadowRadius: 8)
+                .liquidGlassCapsule(.regular, shadowRadius: 8, floating: true)
 
-                // AirPlay 隔空播放按钮
-                AirPlayRoutePicker()
-                    .frame(width: 40, height: 40)
-                    .liquidGlass(.clear, in: Circle(), interactive: true, shadowRadius: 8)
+                if isLandscape {
+                    AirPlayRoutePicker()
+                        .frame(width: 40, height: 40)
+                        .liquidGlass(.regular, in: Circle(), interactive: true, shadowRadius: 8, floating: true)
 
-                // 原生画中画按钮
-                if vm.isPiPSupported {
+                    if vm.isPiPSupported {
+                        GlassIconButton(
+                            systemName: vm.isPiPActive ? "pip.exit" : "pip.enter",
+                            size: 40,
+                            iconSize: 16,
+                            variant: .regular,
+                            tint: LPTheme.cyan,
+                            isActive: vm.isPiPActive,
+                            floating: true
+                        ) {
+                            vm.togglePictureInPicture()
+                        }
+                    }
+
                     GlassIconButton(
-                        systemName: vm.isPiPActive ? "pip.exit" : "pip.enter",
+                        systemName: "aspectratio",
                         size: 40,
                         iconSize: 16,
-                        variant: .clear,
-                        isActive: vm.isPiPActive
+                        variant: .regular,
+                        tint: LPTheme.indigo,
+                        isActive: vm.isAspectCustomized,
+                        floating: true
                     ) {
-                        vm.togglePictureInPicture()
+                        vm.openMenu(.aspect)
                     }
                 }
 
-                // 画面比例按钮
+                // 横屏：方向锁；竖屏：一键切横屏
                 GlassIconButton(
-                    systemName: "aspectratio",
+                    systemName: isLandscape ? (orientation.isLocked ? "lock.rotation" : "lock.open.rotation") : "rectangle.landscape.rotate",
                     size: 40,
                     iconSize: 16,
-                    variant: .clear,
-                    isActive: vm.isAspectCustomized
-                ) {
-                    vm.openMenu(.aspect)
-                }
-
-                // 屏幕方向锁 / 旋转切换
-                GlassIconButton(
-                    systemName: orientation.isLocked ? "lock.rotation" : "rotate.right",
-                    size: 40,
-                    iconSize: 16,
-                    variant: .clear,
-                    isActive: orientation.isLocked
+                    variant: .regular,
+                    tint: LPTheme.accentBright,
+                    isActive: isLandscape && orientation.isLocked,
+                    floating: true
                 ) {
                     if isLandscape {
                         let locked = orientation.toggleLock()
@@ -216,7 +229,7 @@ struct PlayerScreenView: View {
 
     private func bottomGlassDock(isLandscape: Bool) -> some View {
         VStack(spacing: 10) {
-            // 流体进度条与时间显示
+            // 流体进度条与时间显示卡
             VStack(spacing: 4) {
                 LiquidTimelineSlider(
                     currentTime: vm.currentTime,
@@ -229,38 +242,38 @@ struct PlayerScreenView: View {
 
                 HStack {
                     Text(LPFormat.duration(vm.displayedTime))
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(LPTheme.textPrimary)
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .foregroundStyle(LPTheme.accentBright)
                     Spacer()
                     if vm.isAspectCustomized {
                         Text(vm.aspectSummary)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(LPTheme.accentBright)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(LPTheme.indigo)
                     }
                     Spacer()
                     Text(LPFormat.duration(vm.duration))
-                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundStyle(LPTheme.textSecondary)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .liquidGlassCard(.clear, cornerRadius: 20, shadowRadius: 12)
+            .liquidGlassCard(.regular, cornerRadius: 20, shadowRadius: 12)
 
-            // 播控 + 工具按钮行
-            LiquidGlassContainer(spacing: 10) {
-                if isLandscape {
-                    HStack(spacing: 10) {
-                        transportPill
-                        Spacer(minLength: 8)
-                        toolsPillBar
+            // 播控 + 功能胶囊栏
+            if isLandscape {
+                HStack(spacing: 10) {
+                    transportPill
+                    Spacer(minLength: 8)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        toolsPillBar(isLandscape: true)
                     }
-                } else {
-                    VStack(spacing: 10) {
-                        transportPill
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            toolsPillBar
-                        }
+                }
+            } else {
+                VStack(spacing: 10) {
+                    transportPill
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        toolsPillBar(isLandscape: false)
                     }
                 }
             }
@@ -268,14 +281,14 @@ struct PlayerScreenView: View {
     }
 
     private var transportPill: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             if vm.previousEntry != nil {
-                GlassIconButton(systemName: "backward.end.fill", size: 38, iconSize: 14, variant: .clear) {
+                GlassIconButton(systemName: "backward.end.fill", size: 38, iconSize: 14, variant: .regular, floating: false) {
                     vm.playPrevious()
                 }
             }
 
-            GlassIconButton(systemName: "gobackward.10", size: 40, iconSize: 17, variant: .clear) {
+            GlassIconButton(systemName: "gobackward.10", size: 40, iconSize: 17, variant: .regular, tint: LPTheme.textPrimary, floating: false) {
                 vm.skip(by: -10)
             }
 
@@ -286,34 +299,36 @@ struct PlayerScreenView: View {
                 Image(systemName: vm.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(LPTheme.accentInk)
-                    .frame(width: 52, height: 44)
+                    .frame(width: 56, height: 44)
                     .background(Capsule().fill(LPTheme.brandGradient))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.42), lineWidth: 0.9))
-                    .shadow(color: LPTheme.accent.opacity(0.4), radius: 10, y: 3)
+                    .overlay(Capsule().stroke(Color.white.opacity(0.50), lineWidth: 1.0))
+                    .shadow(color: LPTheme.accent.opacity(0.50), radius: 10, y: 3)
             }
+            .buttonStyle(.plain)
             .disabled(!vm.isLoaded)
 
-            GlassIconButton(systemName: "goforward.10", size: 40, iconSize: 17, variant: .clear) {
+            GlassIconButton(systemName: "goforward.10", size: 40, iconSize: 17, variant: .regular, tint: LPTheme.textPrimary, floating: false) {
                 vm.skip(by: 10)
             }
 
             if vm.nextEntry != nil {
-                GlassIconButton(systemName: "forward.end.fill", size: 38, iconSize: 14, variant: .clear) {
+                GlassIconButton(systemName: "forward.end.fill", size: 38, iconSize: 14, variant: .regular, floating: false) {
                     vm.playNext()
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .liquidGlassCapsule(.clear, shadowRadius: 12)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .liquidGlassCapsule(.regular, shadowRadius: 12)
     }
 
-    private var toolsPillBar: some View {
+    private func toolsPillBar(isLandscape: Bool) -> some View {
         HStack(spacing: 8) {
             if vm.playlistOrder.count > 1 {
                 toolChip(
                     title: "选集 \(vm.currentIndex + 1)/\(vm.playlistOrder.count)",
                     icon: "list.bullet",
+                    accentColor: LPTheme.accentBright,
                     active: false
                 ) {
                     vm.openMenu(.playlist)
@@ -323,6 +338,7 @@ struct PlayerScreenView: View {
             toolChip(
                 title: vm.activeQuality.title,
                 icon: "sparkles.tv",
+                accentColor: LPTheme.accentBright,
                 active: vm.activeQuality != .auto
             ) {
                 vm.openMenu(.quality)
@@ -332,6 +348,7 @@ struct PlayerScreenView: View {
                 toolChip(
                     title: "音轨",
                     icon: "waveform",
+                    accentColor: LPTheme.cyan,
                     active: false
                 ) {
                     vm.openMenu(.audio)
@@ -341,6 +358,7 @@ struct PlayerScreenView: View {
             toolChip(
                 title: vm.isLoadingSubtitle ? "字幕…" : "字幕",
                 icon: vm.selectedSubtitleID != nil ? "captions.bubble.fill" : "captions.bubble",
+                accentColor: LPTheme.cyan,
                 active: vm.selectedSubtitleID != nil
             ) {
                 vm.openMenu(.subtitles)
@@ -352,14 +370,41 @@ struct PlayerScreenView: View {
             toolChip(
                 title: speedText,
                 icon: "gauge.with.needle",
+                accentColor: LPTheme.amber,
                 active: abs(vm.playbackSpeed - 1.0) >= 0.01
             ) {
                 vm.openMenu(.speed)
             }
+
+            if !isLandscape {
+                toolChip(
+                    title: vm.aspectMode == .fit ? "比例" : vm.aspectMode.title,
+                    icon: "aspectratio",
+                    accentColor: LPTheme.indigo,
+                    active: vm.isAspectCustomized
+                ) {
+                    vm.openMenu(.aspect)
+                }
+
+                if vm.isPiPSupported {
+                    toolChip(
+                        title: "画中画",
+                        icon: vm.isPiPActive ? "pip.exit" : "pip.enter",
+                        accentColor: LPTheme.cyan,
+                        active: vm.isPiPActive
+                    ) {
+                        vm.togglePictureInPicture()
+                    }
+                }
+
+                AirPlayRoutePicker()
+                    .frame(width: 38, height: 38)
+                    .liquidGlass(.regular, in: Circle(), interactive: true, shadowRadius: 6, floating: false)
+            }
         }
     }
 
-    private func toolChip(title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
+    private func toolChip(title: String, icon: String, accentColor: Color, active: Bool, action: @escaping () -> Void) -> some View {
         Button {
             Haptics.light()
             action()
@@ -367,15 +412,24 @@ struct PlayerScreenView: View {
             HStack(spacing: 5) {
                 Image(systemName: icon)
                     .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(active ? LPTheme.accentInk : accentColor)
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(active ? LPTheme.accentInk : LPTheme.textPrimary)
                     .lineLimit(1)
             }
-            .foregroundStyle(active ? LPTheme.accentBright : LPTheme.textPrimary)
             .padding(.horizontal, 13)
             .frame(height: 38)
+            .background {
+                if active {
+                    Capsule().fill(accentColor)
+                }
+            }
         }
-        .buttonStyle(LiquidGlassButtonStyle(variant: active ? .tinted(LPTheme.accent) : .clear))
+        .buttonStyle(LiquidGlassButtonStyle(
+            variant: active ? .tinted(accentColor) : .regular,
+            floating: false
+        ))
     }
 
     // MARK: - Center Feedback, Boost Pill, HUD & Error
@@ -391,22 +445,22 @@ struct PlayerScreenView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(LPTheme.accentBright)
                     Text("正在 \(label) 倍速快进")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(LPTheme.textPrimary)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .liquidGlassCapsule(.regular, shadowRadius: 14)
+                .liquidGlassCapsule(.tinted(LPTheme.accent), shadowRadius: 14, floating: true)
                 .transition(.scale.combined(with: .opacity))
             }
 
             if let hint = vm.flashHint, !vm.isTempBoosting {
                 Text(hint)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(LPTheme.textPrimary)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 9)
-                    .liquidGlassCapsule(.regular, shadowRadius: 16)
+                    .liquidGlassCapsule(.regular, shadowRadius: 16, floating: true)
                     .transition(.scale(scale: 0.92).combined(with: .opacity))
             }
 
@@ -414,14 +468,14 @@ struct PlayerScreenView: View {
                 HStack(spacing: 10) {
                     Image(systemName: hud.kind == .brightness ? "sun.max.fill" : (hud.value <= 0.01 ? "speaker.slash.fill" : "speaker.wave.2.fill"))
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(LPTheme.accentBright)
+                        .foregroundStyle(hud.kind == .brightness ? LPTheme.amber : LPTheme.cyan)
                         .frame(width: 22)
 
                     GeometryReader { barGeo in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.22))
+                            Capsule().fill(Color.white.opacity(0.24))
                             Capsule()
-                                .fill(LPTheme.brandGradient)
+                                .fill(hud.kind == .brightness ? LPTheme.amber : LPTheme.cyan)
                                 .frame(width: barGeo.size.width * CGFloat(hud.value))
                         }
                     }
@@ -434,14 +488,12 @@ struct PlayerScreenView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-                .liquidGlassCapsule(.regular, shadowRadius: 16)
+                .liquidGlassCapsule(.regular, shadowRadius: 16, floating: true)
             }
 
             if let error = vm.errorMessage {
                 VStack(spacing: 14) {
-                    Image(systemName: "video.slash.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(LPTheme.danger)
+                    TintedIconCircle(systemName: "video.slash.fill", color: LPTheme.danger, size: 58, iconSize: 26)
                     Text(error)
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(LPTheme.textPrimary)
@@ -452,11 +504,11 @@ struct PlayerScreenView: View {
                         } label: {
                             Label("切换画质", systemImage: "sparkles.tv")
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(LPTheme.textPrimary)
+                                .foregroundStyle(LPTheme.cyan)
                                 .padding(.horizontal, 16)
-                                .frame(height: 40)
+                                .frame(height: 42)
                         }
-                        .buttonStyle(LiquidGlassButtonStyle(variant: .regular))
+                        .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 14))
 
                         Button {
                             Task {
@@ -468,10 +520,10 @@ struct PlayerScreenView: View {
                             }
                         } label: {
                             Label("重试", systemImage: "arrow.clockwise")
-                                .padding(.horizontal, 18)
-                                .frame(height: 40)
+                                .padding(.horizontal, 20)
+                                .frame(height: 42)
                         }
-                        .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 20))
+                        .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 14))
                     }
                 }
                 .padding(22)
@@ -484,13 +536,13 @@ struct PlayerScreenView: View {
                         .scaleEffect(1.2)
                     if !vm.activeModeBadge.isEmpty && !vm.isLoaded {
                         Text(vm.activeModeBadge)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(LPTheme.textSecondary)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(LPTheme.accentBright)
                     }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
-                .liquidGlassCard(.clear, cornerRadius: 20, shadowRadius: 16)
+                .liquidGlassCard(.regular, cornerRadius: 20, shadowRadius: 16)
             }
         }
         .allowsHitTesting(vm.errorMessage != nil)
@@ -501,10 +553,10 @@ struct PlayerScreenView: View {
     private func upNextOverlay(entry: QueueEntry, seconds: Int) -> some View {
         VStack {
             Spacer()
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(seconds) 秒后自动播放下一条")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(LPTheme.accentBright)
                     Text(entry.title)
                         .font(.system(size: 14, weight: .semibold))
@@ -523,13 +575,13 @@ struct PlayerScreenView: View {
                         .padding(.horizontal, 12)
                         .frame(height: 36)
                 }
-                .buttonStyle(LiquidGlassButtonStyle(variant: .clear))
+                .buttonStyle(LiquidGlassButtonStyle(variant: .regular))
 
                 Button {
                     vm.playNext()
                 } label: {
                     Label("立即播放", systemImage: "forward.fill")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13, weight: .bold))
                         .padding(.horizontal, 14)
                         .frame(height: 36)
                 }
@@ -539,7 +591,7 @@ struct PlayerScreenView: View {
             .frame(maxWidth: 460)
             .liquidGlassCard(.regular, cornerRadius: 22, shadowRadius: 24)
             .padding(.horizontal, 16)
-            .padding(.bottom, 120)
+            .padding(.bottom, 128)
         }
     }
 

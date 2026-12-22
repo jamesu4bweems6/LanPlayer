@@ -58,14 +58,14 @@ struct MainTabView: View {
             Tab("媒体库", systemImage: "square.stack.3d.up.fill", value: AppTab.libraries) {
                 tabNavigationStack { LibrariesView() }
             }
+            Tab("搜索", systemImage: "magnifyingglass", value: AppTab.search) {
+                tabNavigationStack { SearchView() }
+            }
             Tab("收藏", systemImage: "heart.text.square.fill", value: AppTab.collections) {
                 tabNavigationStack { CollectionsView() }
             }
             Tab("设置", systemImage: "gearshape.fill", value: AppTab.settings) {
                 tabNavigationStack { SettingsView() }
-            }
-            Tab(value: AppTab.search, role: .search) {
-                tabNavigationStack { SearchView() }
             }
         }
         .tint(LPTheme.accent)
@@ -73,66 +73,59 @@ struct MainTabView: View {
     }
     #endif
 
-    /// iOS 17–18 专属高保真悬浮液态玻璃胶囊导航栏
+    /// iOS 17–18 专属高保真悬浮液态玻璃胶囊导航栏（通过 safeAreaInset 自动避让页面底部内容）
     private var floatingGlassTabShell: some View {
-        ZStack(alignment: .bottom) {
-            Group {
-                switch selectedTab {
-                case .home:
-                    tabNavigationStack { HomeView(onSelectTab: { selectedTab = $0 }) }
-                case .libraries:
-                    tabNavigationStack { LibrariesView() }
-                case .search:
-                    tabNavigationStack { SearchView() }
-                case .collections:
-                    tabNavigationStack { CollectionsView() }
-                case .settings:
-                    tabNavigationStack { SettingsView() }
-                }
+        Group {
+            switch selectedTab {
+            case .home:
+                tabNavigationStack { HomeView(onSelectTab: { selectedTab = $0 }) }
+            case .libraries:
+                tabNavigationStack { LibrariesView() }
+            case .search:
+                tabNavigationStack { SearchView() }
+            case .collections:
+                tabNavigationStack { CollectionsView() }
+            case .settings:
+                tabNavigationStack { SettingsView() }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            // 悬浮液态玻璃胶囊底栏
-            LiquidGlassContainer(spacing: 8) {
-                HStack(spacing: 4) {
-                    ForEach(AppTab.allCases) { tab in
-                        let isSelected = (selectedTab == tab)
-                        Button {
-                            guard selectedTab != tab else { return }
-                            if app.preferHapticFeedback { Haptics.selection() }
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
-                                selectedTab = tab
-                            }
-                        } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 17, weight: isSelected ? .bold : .medium))
-                                Text(tab.title)
-                                    .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
-                            }
-                            .foregroundStyle(isSelected ? LPTheme.accentBright : LPTheme.textSecondary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 50)
-                            .background {
-                                if isSelected {
-                                    Capsule()
-                                        .fill(LPTheme.accent.opacity(0.22))
-                                        .overlay(
-                                            Capsule()
-                                                .stroke(LPTheme.accentBright.opacity(0.42), lineWidth: 0.8)
-                                        )
-                                        .matchedGeometryEffect(id: "liquidTabPill", in: tabHighlightNamespace)
-                                }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 4) {
+                ForEach(AppTab.allCases) { tab in
+                    let isSelected = (selectedTab == tab)
+                    Button {
+                        guard selectedTab != tab else { return }
+                        if app.preferHapticFeedback { Haptics.selection() }
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+                            selectedTab = tab
+                        }
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 17, weight: isSelected ? .bold : .medium))
+                            Text(tab.title)
+                                .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
+                        }
+                        .foregroundStyle(isSelected ? LPTheme.accentInk : LPTheme.textSecondary)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(LPTheme.brandGradient)
+                                    .matchedGeometryEffect(id: "liquidTabPill", in: tabHighlightNamespace)
                             }
                         }
                     }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 5)
-                .liquidGlassCapsule(.regular, shadowRadius: 22)
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .liquidGlassCapsule(.regular, shadowRadius: 20)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
         }
     }
 

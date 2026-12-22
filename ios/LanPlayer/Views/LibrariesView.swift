@@ -46,9 +46,9 @@ struct LibrariesView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 16)
                 .padding(.top, 10)
-                .padding(.bottom, 110)
+                .padding(.bottom, 32)
             }
             .refreshable {
                 await app.syncLibraries(force: true)
