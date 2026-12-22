@@ -382,7 +382,7 @@
 
 /* Begin XCConfigurationList section */
 		A00000000000000000000009 /* Build configuration list for PBXProject "LanPlayer" */ = {
-			isa = PBXConfigurationList;
+			isa = XCConfigurationList;
 			buildConfigurations = (
 				A0000000000000000000000A /* Debug */,
 				A0000000000000000000000B /* Release */,
