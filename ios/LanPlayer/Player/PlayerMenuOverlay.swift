@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 播放器悬浮液态玻璃菜单（横屏为右侧悬浮面板，竖屏为底部玻璃抽屉）
+/// 播放器设置浮层（横屏右侧面板 / 竖屏底部抽屉，采用干净克制的原生暗色玻璃列表）
 struct PlayerMenuOverlay: View {
     @ObservedObject var vm: PlayerViewModel
     let tab: PlayerMenuTab
@@ -10,16 +10,16 @@ struct PlayerMenuOverlay: View {
 
     var body: some View {
         ZStack(alignment: isLandscape ? .trailing : .bottom) {
-            Color.black.opacity(0.35)
+            Color.black.opacity(0.42)
                 .ignoresSafeArea()
                 .onTapGesture { vm.closeMenu() }
 
             panelContent
                 .frame(
-                    maxWidth: isLandscape ? 340 : .infinity,
-                    maxHeight: isLandscape ? .infinity : 460
+                    maxWidth: isLandscape ? 328 : .infinity,
+                    maxHeight: isLandscape ? .infinity : 440
                 )
-                .liquidGlassCard(.regular, cornerRadius: 26, shadowRadius: 28)
+                .liquidGlassCard(.regular, cornerRadius: 22, shadowRadius: 24)
                 .padding(isLandscape ? .all : [.horizontal, .bottom], isLandscape ? 14 : 12)
                 .transition(
                     isLandscape
@@ -31,24 +31,31 @@ struct PlayerMenuOverlay: View {
 
     private var panelContent: some View {
         VStack(spacing: 0) {
-            // 标题栏
             HStack {
                 Text(menuTitle)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 16.5, weight: .semibold))
                     .foregroundStyle(LPTheme.textPrimary)
                 Spacer()
-                GlassIconButton(systemName: "xmark", size: 32, iconSize: 13, variant: .regular, floating: false) {
+                Button {
+                    Haptics.light()
                     vm.closeMenu()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(LPTheme.textSecondary)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.white.opacity(0.10)))
                 }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 18)
             .padding(.top, 16)
             .padding(.bottom, 12)
 
-            Divider().overlay(Color.white.opacity(0.10))
+            Divider().overlay(LPTheme.hairline)
 
             ScrollView {
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     switch tab {
                     case .quality:
                         qualitySection
@@ -64,7 +71,7 @@ struct PlayerMenuOverlay: View {
                         playlistSection
                     }
                 }
-                .padding(16)
+                .padding(14)
             }
         }
     }
@@ -75,33 +82,33 @@ struct PlayerMenuOverlay: View {
         case .audio: return "音轨"
         case .subtitles: return "字幕"
         case .speed: return "倍速"
-        case .aspect: return "画面比例与缩放"
-        case .playlist: return "播放列表 (\(vm.playlistOrder.count))"
+        case .aspect: return "画面比例"
+        case .playlist: return "播放列表（\(vm.playlistOrder.count)）"
         }
     }
-
-    // MARK: - Quality Menu
 
     @ViewBuilder
     private var qualitySection: some View {
         if !vm.activeModeBadge.isEmpty {
-            HStack(spacing: 8) {
-                Image(systemName: "waveform.path.ecg")
-                    .foregroundStyle(LPTheme.accentBright)
-                Text("当前路径：\(vm.activeModeBadge)")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(LPTheme.textPrimary)
+            HStack {
+                Text("当前路径")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(LPTheme.textSecondary)
                 Spacer()
+                Text(vm.activeModeBadge)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(LPTheme.accent)
             }
-            .padding(12)
-            .liquidGlassCard(.tinted(LPTheme.accent.opacity(0.5)), cornerRadius: 14, shadowRadius: 0)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.06)))
         }
 
         ForEach(PlaybackQuality.allCases) { option in
             let disabled = option.isTranscodePreset && !vm.canTranscodeCurrent
             menuRow(
                 title: option.title,
-                subtitle: disabled ? "主机暂不支持实时转码或无转码权限" : option.subtitle,
+                subtitle: disabled ? "主机暂不支持转码" : option.subtitle,
                 isSelected: vm.activeQuality == option,
                 disabled: disabled
             ) {
@@ -111,26 +118,24 @@ struct PlayerMenuOverlay: View {
         }
     }
 
-    // MARK: - Audio Menu
-
     @ViewBuilder
     private var audioSection: some View {
         if vm.info.audio.isEmpty {
-            emptyHint("当前视频未检测到可选音轨")
+            emptyHint("没有可选音轨")
         } else {
             if vm.activeQuality == .original && vm.info.video == "hevc" {
-                Text("HEVC 原画模式固定使用默认音轨；如需切换音轨，请先将画质切为「自动」。")
+                Text("HEVC 原画保留默认音轨，切换音轨请先选「自动」。")
                     .font(.system(size: 12))
-                    .foregroundStyle(LPTheme.amber)
+                    .foregroundStyle(LPTheme.warning)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .liquidGlassCard(.clear, cornerRadius: 12, shadowRadius: 0)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(LPTheme.warning.opacity(0.10)))
             }
 
             ForEach(vm.info.audio) { track in
                 menuRow(
                     title: track.displayName,
-                    subtitle: track.isDefault ? "默认音轨" : "内嵌音轨",
+                    subtitle: track.isDefault ? "默认音轨" : nil,
                     isSelected: vm.selectedAudioID == track.id,
                     disabled: false
                 ) {
@@ -141,102 +146,66 @@ struct PlayerMenuOverlay: View {
         }
     }
 
-    // MARK: - Subtitle Menu
-
     @ViewBuilder
     private var subtitleSection: some View {
-        // 字号与时间偏移工具卡
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             HStack {
-                Text("字幕字号")
-                    .font(.system(size: 13, weight: .medium))
+                Text("字号")
+                    .font(.system(size: 13.5))
                     .foregroundStyle(LPTheme.textSecondary)
                 Spacer()
-                HStack(spacing: 6) {
+                Picker("字幕字号", selection: Binding(
+                    get: { vm.subtitleSize },
+                    set: { vm.setSubtitleSize($0) }
+                )) {
                     ForEach(SubtitleSize.allCases) { size in
-                        Button {
-                            Haptics.selection()
-                            vm.setSubtitleSize(size)
-                        } label: {
-                            Text(size.title)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(vm.subtitleSize == size ? LPTheme.accentInk : LPTheme.textPrimary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(
-                                    Capsule()
-                                        .fill(vm.subtitleSize == size ? LPTheme.accent : Color.white.opacity(0.14))
-                                )
-                        }
-                        .buttonStyle(.plain)
+                        Text(size.title).tag(size)
                     }
                 }
+                .pickerStyle(.segmented)
+                .frame(width: 156)
             }
 
             if vm.selectedSubtitleID != nil {
-                Divider().overlay(Color.white.opacity(0.08))
+                Divider().overlay(LPTheme.hairline)
                 HStack {
                     Text("时间偏移")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 13.5))
                         .foregroundStyle(LPTheme.textSecondary)
                     Spacer()
                     HStack(spacing: 8) {
-                        Button {
-                            Haptics.light()
-                            vm.adjustSubtitleOffset(by: -0.5)
-                        } label: {
-                            Text("-0.5s")
-                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(LiquidGlassButtonStyle(variant: .clear))
-
+                        offsetButton("-0.5s") { vm.adjustSubtitleOffset(by: -0.5) }
                         Button {
                             Haptics.light()
                             vm.adjustSubtitleOffset(by: -vm.subtitleOffset)
                         } label: {
                             let sign = vm.subtitleOffset > 0 ? "+" : ""
                             Text("\(sign)\(String(format: "%.1f", vm.subtitleOffset))s")
-                                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                .foregroundStyle(vm.subtitleOffset == 0 ? LPTheme.textSecondary : LPTheme.accentBright)
-                                .frame(minWidth: 52)
+                                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(vm.subtitleOffset == 0 ? LPTheme.textSecondary : LPTheme.accent)
+                                .frame(minWidth: 48)
                         }
-
-                        Button {
-                            Haptics.light()
-                            vm.adjustSubtitleOffset(by: 0.5)
-                        } label: {
-                            Text("+0.5s")
-                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(LiquidGlassButtonStyle(variant: .clear))
+                        .buttonStyle(.plain)
+                        offsetButton("+0.5s") { vm.adjustSubtitleOffset(by: 0.5) }
                     }
                 }
             }
         }
         .padding(12)
-        .liquidGlassCard(.clear, cornerRadius: 16, shadowRadius: 0)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
 
-        menuRow(
-            title: "关闭字幕",
-            subtitle: nil,
-            isSelected: vm.selectedSubtitleID == nil,
-            disabled: false
-        ) {
+        menuRow(title: "关闭字幕", subtitle: nil, isSelected: vm.selectedSubtitleID == nil, disabled: false) {
             vm.closeMenu()
             vm.selectSubtitle(trackID: nil)
         }
 
         if vm.info.subtitles.isEmpty {
-            emptyHint("未发现内嵌文字或同目录外挂字幕")
+            emptyHint("未发现可用字幕")
         } else {
             ForEach(vm.info.subtitles) { track in
                 menuRow(
                     title: track.displayName,
-                    subtitle: !track.supported ? "图形字幕暂不支持" : (track.external ? "外挂字幕文件" : "内嵌文字轨"),
+                    subtitle: !track.supported ? "图形字幕暂不支持" : (track.external ? "外挂字幕" : "内嵌字幕"),
                     isSelected: vm.selectedSubtitleID == track.id,
                     disabled: !track.supported
                 ) {
@@ -247,11 +216,24 @@ struct PlayerMenuOverlay: View {
         }
     }
 
-    // MARK: - Speed Menu
+    private func offsetButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.light()
+            action()
+        } label: {
+            Text(title)
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                .foregroundStyle(LPTheme.textPrimary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.10)))
+        }
+        .buttonStyle(.plain)
+    }
 
     @ViewBuilder
     private var speedSection: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
             ForEach(speeds, id: \.self) { value in
                 let isSelected = abs(vm.playbackSpeed - value) < 0.01
                 let label = value == floor(value) ? "\(Int(value))×" : String(format: "%.2g×", value)
@@ -261,27 +243,23 @@ struct PlayerMenuOverlay: View {
                     vm.closeMenu()
                 } label: {
                     Text(label)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(isSelected ? LPTheme.accentInk : LPTheme.textPrimary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background {
-                            if isSelected {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(LPTheme.brandGradient)
-                            }
-                        }
+                        .frame(height: 42)
+                        .background(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .fill(isSelected ? LPTheme.accent : Color.white.opacity(0.08))
+                        )
                 }
-                .buttonStyle(LiquidGlassButtonStyle(variant: isSelected ? .prominent : .clear, cornerRadius: 14))
+                .buttonStyle(.plain)
             }
         }
     }
 
-    // MARK: - Aspect & Zoom Menu
-
     @ViewBuilder
     private var aspectSection: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
             ForEach(AspectMode.allCases) { mode in
                 let isSelected = vm.aspectMode == mode
                 Button {
@@ -290,98 +268,91 @@ struct PlayerMenuOverlay: View {
                 } label: {
                     HStack {
                         Text(mode.title)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
                         Spacer()
                         if isSelected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 15))
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 13, weight: .bold))
                         }
                     }
-                    .foregroundStyle(isSelected ? LPTheme.accentBright : LPTheme.textPrimary)
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
+                    .foregroundStyle(isSelected ? LPTheme.accent : LPTheme.textPrimary)
+                    .padding(.horizontal, 13)
+                    .frame(height: 42)
+                    .background(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(isSelected ? LPTheme.accent.opacity(0.16) : Color.white.opacity(0.07))
+                    )
                 }
-                .buttonStyle(LiquidGlassButtonStyle(variant: isSelected ? .tinted(LPTheme.accent) : .clear, cornerRadius: 14))
+                .buttonStyle(.plain)
             }
         }
 
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack {
                 Text("画面缩放")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13.5))
                     .foregroundStyle(LPTheme.textSecondary)
                 Spacer()
                 Text("\(Int((vm.zoomScale * 100).rounded()))%")
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundStyle(LPTheme.accentBright)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(LPTheme.textPrimary)
                 if abs(vm.zoomScale - 1.0) >= 0.01 {
                     Button("重置") {
                         Haptics.light()
                         vm.setZoom(1.0)
                     }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(LPTheme.textPrimary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .liquidGlassCapsule(.clear, shadowRadius: 0)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(LPTheme.accent)
+                    .buttonStyle(.plain)
                 }
             }
 
-            HStack(spacing: 12) {
-                Image(systemName: "minus.magnifyingglass")
-                    .foregroundStyle(LPTheme.textSecondary)
-                Slider(
-                    value: Binding(
-                        get: { Double(vm.zoomScale) },
-                        set: { vm.setZoom(CGFloat($0), announce: false) }
-                    ),
-                    in: 0.5...2.0,
-                    step: 0.05
-                )
-                .tint(LPTheme.accent)
-                Image(systemName: "plus.magnifyingglass")
-                    .foregroundStyle(LPTheme.textSecondary)
-            }
-            Text("也可在播放画面上双指捏合自由缩放")
-                .font(.system(size: 11))
-                .foregroundStyle(LPTheme.textSecondary)
+            Slider(
+                value: Binding(
+                    get: { Double(vm.zoomScale) },
+                    set: { vm.setZoom(CGFloat($0), announce: false) }
+                ),
+                in: 0.5...2.0,
+                step: 0.05
+            )
+            .tint(LPTheme.accent)
         }
-        .padding(14)
-        .liquidGlassCard(.clear, cornerRadius: 16, shadowRadius: 0)
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
     }
-
-    // MARK: - Playlist Menu
 
     @ViewBuilder
     private var playlistSection: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button {
                 Haptics.selection()
                 vm.toggleShuffle()
             } label: {
                 Label(vm.isShuffled ? "随机播放" : "顺序播放", systemImage: vm.isShuffled ? "shuffle" : "repeat")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(vm.isShuffled ? LPTheme.accentBright : LPTheme.textPrimary)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(vm.isShuffled ? LPTheme.accent : LPTheme.textPrimary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 38)
+                    .frame(height: 36)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(vm.isShuffled ? LPTheme.accent.opacity(0.16) : Color.white.opacity(0.08)))
             }
-            .buttonStyle(LiquidGlassButtonStyle(variant: vm.isShuffled ? .tinted(LPTheme.accent) : .clear, cornerRadius: 12))
+            .buttonStyle(.plain)
 
             Button {
                 Haptics.selection()
                 vm.toggleAutoPlayNext()
             } label: {
                 Label(vm.autoPlayNext ? "自动连播 开" : "自动连播 关", systemImage: "play.square.stack")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(vm.autoPlayNext ? LPTheme.accentBright : LPTheme.textSecondary)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(vm.autoPlayNext ? LPTheme.accent : LPTheme.textSecondary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 38)
+                    .frame(height: 36)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(vm.autoPlayNext ? LPTheme.accent.opacity(0.16) : Color.white.opacity(0.08)))
             }
-            .buttonStyle(LiquidGlassButtonStyle(variant: vm.autoPlayNext ? .tinted(LPTheme.accent) : .clear, cornerRadius: 12))
+            .buttonStyle(.plain)
         }
 
         if vm.playlistOrder.isEmpty {
-            emptyHint("当前播放列表只有本视频")
+            emptyHint("当前列表仅有本视频")
         } else {
             ForEach(Array(vm.playlistOrder.enumerated()), id: \.element.id) { idx, entry in
                 let isCurrent = idx == vm.currentIndex
@@ -398,8 +369,6 @@ struct PlayerMenuOverlay: View {
         }
     }
 
-    // MARK: - Shared Row
-
     private func menuRow(
         title: String,
         subtitle: String?,
@@ -413,10 +382,10 @@ struct PlayerMenuOverlay: View {
             action()
         } label: {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(disabled ? LPTheme.textSecondary.opacity(0.5) : (isSelected ? LPTheme.accentBright : LPTheme.textPrimary))
+                        .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(disabled ? LPTheme.textTertiary : (isSelected ? LPTheme.accent : LPTheme.textPrimary))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     if let subtitle, !subtitle.isEmpty {
@@ -429,23 +398,27 @@ struct PlayerMenuOverlay: View {
                 }
                 Spacer(minLength: 8)
                 if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(LPTheme.accentBright)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(LPTheme.accent)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .liquidGlassCard(isSelected ? .tinted(LPTheme.accent) : .clear, cornerRadius: 14, shadowRadius: 0)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 11)
+            .background(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(isSelected ? LPTheme.accent.opacity(0.14) : Color.white.opacity(0.06))
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .opacity(disabled ? 0.55 : 1)
+        .opacity(disabled ? 0.5 : 1)
     }
 
     private func emptyHint(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 13))
+            .font(.system(size: 13.5))
             .foregroundStyle(LPTheme.textSecondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)

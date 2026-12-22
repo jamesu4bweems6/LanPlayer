@@ -75,10 +75,9 @@ struct QRScannerSheet: View {
 
                     Spacer()
 
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .stroke(LPTheme.brandGradient, lineWidth: 2.5)
-                        .frame(width: 248, height: 248)
-                        .shadow(color: LPTheme.accent.opacity(0.45), radius: 18)
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(LPTheme.accent, lineWidth: 2)
+                        .frame(width: 244, height: 244)
 
                     Spacer()
 

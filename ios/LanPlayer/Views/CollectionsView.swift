@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 收藏与观看记录合并视图
+/// 收藏与观看记录合并视图（采用系统原生分段控制器）
 struct CollectionsView: View {
     @EnvironmentObject private var app: AppState
 
@@ -9,7 +9,7 @@ struct CollectionsView: View {
         case favorites = "favorites"
         var id: String { rawValue }
         var title: String { self == .history ? "观看记录" : "我的收藏" }
-        var icon: String { self == .history ? "clock.arrow.circlepath" : "heart.fill" }
+        var icon: String { self == .history ? "clock" : "heart" }
     }
 
     @State private var section: SectionMode = .history
@@ -19,8 +19,8 @@ struct CollectionsView: View {
     @State private var errorMessage: String?
 
     private let columns = [
-        GridItem(.flexible(), spacing: 14),
-        GridItem(.flexible(), spacing: 14)
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
     ]
 
     var body: some View {
@@ -28,14 +28,14 @@ struct CollectionsView: View {
             LiquidAmbientBackground()
 
             if !app.authenticated {
-                VStack(spacing: 16) {
+                VStack(spacing: 14) {
                     Image(systemName: section.icon)
-                        .font(.system(size: 40))
-                        .foregroundStyle(LPTheme.accentBright)
-                    Text("登录后同步收藏与观看进度")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: 34, weight: .light))
+                        .foregroundStyle(LPTheme.textSecondary)
+                    Text("登录后同步收藏与观看记录")
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(LPTheme.textPrimary)
-                    Text("当前处于访客模式，登录账户即可跨设备云同步个人收藏和续播位置。")
+                    Text("同一账户可在多台设备间保持续播进度。")
                         .font(.system(size: 13.5))
                         .foregroundStyle(LPTheme.textSecondary)
                         .multilineTextAlignment(.center)
@@ -43,41 +43,25 @@ struct CollectionsView: View {
                         app.showAuthSheet = true
                     } label: {
                         Text("登录账户")
-                            .padding(.horizontal, 28)
-                            .frame(height: 46)
+                            .padding(.horizontal, 26)
+                            .frame(height: 44)
                     }
-                    .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 16))
+                    .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 13))
+                    .padding(.top, 4)
                 }
-                .padding(26)
-                .liquidGlassCard(.regular, cornerRadius: 26)
-                .padding(.horizontal, 22)
+                .padding(28)
+                .frame(maxWidth: .infinity)
+                .liquidGlassCard(.regular, cornerRadius: 20)
+                .padding(.horizontal, 20)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        // 分段胶囊切换
-                        HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Picker("分类", selection: $section) {
                             ForEach(SectionMode.allCases) { mode in
-                                let selected = (section == mode)
-                                Button {
-                                    Haptics.selection()
-                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
-                                        section = mode
-                                    }
-                                } label: {
-                                    Label(mode.title, systemImage: mode.icon)
-                                        .font(.system(size: 14, weight: .semibold))
-                                        .foregroundStyle(selected ? LPTheme.accentInk : LPTheme.textSecondary)
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 38)
-                                        .background {
-                                            if selected { Capsule().fill(LPTheme.brandGradient) }
-                                        }
-                                }
-                                .buttonStyle(.plain)
+                                Text(mode.title).tag(mode)
                             }
                         }
-                        .padding(4)
-                        .liquidGlassCapsule(.regular, shadowRadius: 8)
+                        .pickerStyle(.segmented)
 
                         if section == .favorites && !items.isEmpty {
                             HStack(spacing: 10) {
@@ -85,24 +69,24 @@ struct CollectionsView: View {
                                     Haptics.medium()
                                     launchFavoritesQueue(shuffled: false)
                                 } label: {
-                                    Label("顺序播放收藏", systemImage: "play.fill")
+                                    Label("顺序播放", systemImage: "play.fill")
                                         .font(.system(size: 13.5, weight: .semibold))
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 38)
                                 }
-                                .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 13))
+                                .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 11))
 
                                 Button {
                                     Haptics.light()
                                     launchFavoritesQueue(shuffled: true)
                                 } label: {
                                     Label("随机播放", systemImage: "shuffle")
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundStyle(LPTheme.cyan)
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundStyle(LPTheme.textPrimary)
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 38)
                                 }
-                                .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 13))
+                                .buttonStyle(LiquidGlassButtonStyle(variant: .regular, cornerRadius: 11))
                             }
                         }
 
@@ -111,28 +95,27 @@ struct CollectionsView: View {
                                 .font(.system(size: 14))
                                 .foregroundStyle(LPTheme.danger)
                                 .frame(maxWidth: .infinity)
-                                .padding(.top, 40)
+                                .padding(.top, 44)
                         } else if items.isEmpty && !isLoading {
                             VStack(spacing: 10) {
                                 Image(systemName: section.icon)
-                                    .font(.system(size: 38))
-                                    .foregroundStyle(LPTheme.textSecondary.opacity(0.6))
-                                Text(section == .history ? "还没有观看记录" : "还没有收藏视频，在影片详情页点击收藏即可添加")
-                                    .font(.system(size: 14))
+                                    .font(.system(size: 32, weight: .light))
+                                    .foregroundStyle(LPTheme.textTertiary)
+                                Text(section == .history ? "还没有观看记录" : "还没有收藏视频")
+                                    .font(.system(size: 14.5))
                                     .foregroundStyle(LPTheme.textSecondary)
-                                    .multilineTextAlignment(.center)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.top, 60)
+                            .padding(.top, 72)
                         } else {
-                            LazyVGrid(columns: columns, spacing: 16) {
+                            LazyVGrid(columns: columns, spacing: 14) {
                                 ForEach(items) { video in
                                     ZStack(alignment: .topTrailing) {
                                         NavigationLink(value: video) {
                                             VideoGlassCard(
                                                 video: video,
                                                 isPoster: false,
-                                                showResumeBadge: section == .history
+                                                showResumeInfo: section == .history
                                             )
                                         }
                                         .buttonStyle(.plain)
@@ -145,12 +128,11 @@ struct CollectionsView: View {
                                                 Image(systemName: "xmark")
                                                     .font(.system(size: 10, weight: .bold))
                                                     .foregroundStyle(.white)
-                                                    .padding(7)
-                                                    .background(Circle().fill(Color.black.opacity(0.68)))
-                                                    .overlay(Circle().stroke(Color.white.opacity(0.28), lineWidth: 0.8))
+                                                    .frame(width: 24, height: 24)
+                                                    .background(Circle().fill(Color.black.opacity(0.65)))
                                             }
                                             .buttonStyle(.plain)
-                                            .padding(8)
+                                            .padding(6)
                                         }
                                     }
                                     .onAppear {
@@ -165,14 +147,14 @@ struct CollectionsView: View {
                         if isLoading {
                             HStack {
                                 Spacer()
-                                ProgressView().tint(LPTheme.accentBright)
+                                ProgressView().tint(LPTheme.accent)
                                 Spacer()
                             }
                             .padding(.vertical, 14)
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.top, 10)
+                    .padding(.top, 8)
                     .padding(.bottom, 32)
                 }
                 .refreshable {

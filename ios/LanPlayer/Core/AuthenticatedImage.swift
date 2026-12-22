@@ -69,8 +69,8 @@ struct AuthenticatedCoverView: View {
                 ZStack {
                     LinearGradient(
                         colors: [
-                            Color(red: 0.11, green: 0.17, blue: 0.15),
-                            Color(red: 0.06, green: 0.09, blue: 0.08)
+                            Color(red: 0.14, green: 0.15, blue: 0.15),
+                            Color(red: 0.09, green: 0.10, blue: 0.10)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
@@ -83,8 +83,8 @@ struct AuthenticatedCoverView: View {
                             .transition(.opacity.animation(.easeOut(duration: 0.2)))
                     } else {
                         Image(systemName: placeholderIcon)
-                            .font(.system(size: 26, weight: .light))
-                            .foregroundStyle(LPTheme.accent.opacity(0.40))
+                            .font(.system(size: 24, weight: .light))
+                            .foregroundStyle(LPTheme.textTertiary)
                     }
                 }
             }

@@ -2,44 +2,39 @@ import SwiftUI
 import UIKit
 
 enum LPTheme {
-    // 深邃翡翠夜空底色（避免纯黑导致玻璃采样死灰）
-    static let bgDeep = Color(red: 0.043, green: 0.063, blue: 0.059)        // #0B100F
-    static let bgMid = Color(red: 0.063, green: 0.098, blue: 0.090)         // #101917
-    static let bgElevated = Color(red: 0.094, green: 0.137, blue: 0.125)    // #182320
+    // 克制沉静的深墨黑灰底色（与 LanPlayer Web 的 #101110 / #1B1D1C 一脉相承）
+    static let bgCanvas = Color(red: 0.055, green: 0.059, blue: 0.059)      // #0E0F0F
+    static let bgTopGlow = Color(red: 0.086, green: 0.114, blue: 0.098)    // 极克制的深苔微光
+    static let surface = Color(red: 0.118, green: 0.125, blue: 0.122)      // #1E201F
+    static let surfaceElevated = Color(red: 0.157, green: 0.165, blue: 0.161)
 
-    // 品牌翡翠绿与丰富语义色彩
-    static let accent = Color(red: 0.396, green: 0.835, blue: 0.388)        // #65D563
-    static let accentBright = Color(red: 0.580, green: 0.945, blue: 0.459)  // #94F175
-    static let accentDeep = Color(red: 0.220, green: 0.690, blue: 0.333)    // #38B055
-    static let accentInk = Color(red: 0.043, green: 0.145, blue: 0.067)     // #0B2511
+    // 唯一主品牌色：LanPlayer 翡翠绿
+    static let accent = Color(red: 0.388, green: 0.808, blue: 0.408)       // #63CE68
+    static let accentBright = Color(red: 0.506, green: 0.878, blue: 0.490) // #81E07D
+    static let accentDeep = Color(red: 0.275, green: 0.694, blue: 0.322)   // #46B152
+    static let accentInk = Color(red: 0.051, green: 0.133, blue: 0.063)    // #0D2210
 
-    static let cyan = Color(red: 0.239, green: 0.788, blue: 0.820)          // #3DC9D1
-    static let indigo = Color(red: 0.486, green: 0.514, blue: 0.969)        // #7C83F7
-    static let amber = Color(red: 0.988, green: 0.769, blue: 0.282)         // #FCC448
-    static let coral = Color(red: 1.000, green: 0.427, blue: 0.478)         // #FF6D7A
-    static let danger = Color(red: 1.000, green: 0.435, blue: 0.412)        // #FF6F69
+    // 极少数真实语义色（仅用于评分、收藏红心、警告/删除）
+    static let star = Color(red: 0.969, green: 0.773, blue: 0.314)
+    static let favorite = Color(red: 0.980, green: 0.349, blue: 0.412)
+    static let danger = Color(red: 0.969, green: 0.376, blue: 0.365)
+    static let warning = Color(red: 0.961, green: 0.729, blue: 0.294)
 
-    static let textPrimary = Color(red: 0.961, green: 0.976, blue: 0.969)
-    static let textSecondary = Color(red: 0.686, green: 0.745, blue: 0.722)
+    // 清晰的中性灰白文字层级
+    static let textPrimary = Color(red: 0.953, green: 0.961, blue: 0.957)
+    static let textSecondary = Color(red: 0.608, green: 0.635, blue: 0.620)
+    static let textTertiary = Color(red: 0.424, green: 0.451, blue: 0.435)
+    static let hairline = Color.white.opacity(0.09)
 
     static let brandGradient = LinearGradient(
-        colors: [accentBright, accent, accentDeep],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
+        colors: [accentBright, accent],
+        startPoint: .top,
+        endPoint: .bottom
     )
 
-    static let posterCornerRadius: CGFloat = 16
-    static let cardCornerRadius: CGFloat = 20
-    static let panelCornerRadius: CGFloat = 24
-
-    static func libraryTint(kind: String, locked: Bool) -> Color {
-        if locked { return amber }
-        switch kind {
-        case "movie": return indigo
-        case "tv": return cyan
-        default: return accent
-        }
-    }
+    static let posterCornerRadius: CGFloat = 12
+    static let cardCornerRadius: CGFloat = 16
+    static let panelCornerRadius: CGFloat = 20
 }
 
 enum Haptics {
@@ -69,127 +64,40 @@ enum Haptics {
     }
 }
 
-/// 富有层次的翡翠极光流动背景：为上层玻璃面板和原生 Liquid Glass 提供真实色彩折射源
+/// 沉静克制的原生深色背景：去除浮夸的漂浮彩球，仅在顶部保留极微妙的自然环境过渡，把视觉焦点还给影片海报
 struct LiquidAmbientBackground: View {
-    var tint: Color = LPTheme.accent
-    var intensity: Double = 1.0
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase = false
+    var subtleTint: Color = LPTheme.bgTopGlow
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .top) {
+            LPTheme.bgCanvas
+
             LinearGradient(
-                colors: [LPTheme.bgMid, LPTheme.bgDeep, Color(red: 0.031, green: 0.047, blue: 0.055)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
+                colors: [subtleTint.opacity(0.75), subtleTint.opacity(0.18), .clear],
+                startPoint: .top,
+                endPoint: .bottom
             )
-
-            GeometryReader { geo in
-                let w = max(geo.size.width, 320)
-                let h = max(geo.size.height, 480)
-
-                ZStack {
-                    // 左上翡翠主极光
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    tint.opacity(0.34 * intensity),
-                                    tint.opacity(0.11 * intensity),
-                                    .clear
-                                ],
-                                center: .center,
-                                startRadius: 10,
-                                endRadius: w * 0.72
-                            )
-                        )
-                        .frame(width: w * 1.15, height: w * 1.15)
-                        .offset(
-                            x: phase ? -w * 0.22 : -w * 0.34,
-                            y: phase ? -h * 0.28 : -h * 0.22
-                        )
-
-                    // 右侧海蓝青色折射辉光
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    LPTheme.cyan.opacity(0.24 * intensity),
-                                    LPTheme.indigo.opacity(0.08 * intensity),
-                                    .clear
-                                ],
-                                center: .center,
-                                startRadius: 10,
-                                endRadius: w * 0.68
-                            )
-                        )
-                        .frame(width: w * 1.05, height: w * 1.05)
-                        .offset(
-                            x: phase ? w * 0.34 : w * 0.22,
-                            y: phase ? h * 0.06 : h * 0.16
-                        )
-
-                    // 底部翡翠幽光托底（照亮底栏 Liquid Glass）
-                    Ellipse()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    LPTheme.accentDeep.opacity(0.22 * intensity),
-                                    .clear
-                                ],
-                                center: .center,
-                                startRadius: 12,
-                                endRadius: w * 0.65
-                            )
-                        )
-                        .frame(width: w * 1.25, height: h * 0.42)
-                        .offset(
-                            x: phase ? w * 0.05 : -w * 0.05,
-                            y: h * 0.44
-                        )
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .blur(radius: 36)
-            }
+            .frame(height: 360)
         }
         .ignoresSafeArea()
-        .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 9.5).repeatForever(autoreverses: true)) {
-                phase = true
-            }
-        }
     }
 }
 
-/// LanPlayer 品牌标志（对应 web/public/logo.svg）
+/// LanPlayer 品牌标志（对应 web/public/logo.svg，干净利落无多余光环）
 struct LanPlayerLogoMark: View {
-    var size: CGFloat = 44
+    var size: CGFloat = 40
 
     var body: some View {
         ZStack {
             RoundedTriangleShape(cornerRadius: size * 0.16)
                 .fill(LPTheme.brandGradient)
-                .shadow(color: LPTheme.accent.opacity(0.45), radius: size * 0.24, y: size * 0.08)
 
             RoundedTriangleShape(cornerRadius: size * 0.06)
-                .fill(Color(red: 0.059, green: 0.145, blue: 0.094))
+                .fill(Color(red: 0.067, green: 0.145, blue: 0.098))
                 .frame(width: size * 0.38, height: size * 0.38)
                 .offset(x: size * 0.02)
         }
         .frame(width: size, height: size)
-        .overlay(
-            RoundedTriangleShape(cornerRadius: size * 0.16)
-                .stroke(
-                    LinearGradient(
-                        colors: [.white.opacity(0.60), .white.opacity(0.08)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: max(1, size * 0.025)
-                )
-        )
     }
 }
 

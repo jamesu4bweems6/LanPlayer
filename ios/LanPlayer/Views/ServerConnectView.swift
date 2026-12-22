@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 首次连接与多主机管理页（支持手动输入、扫二维码与局域网自动发现）
+/// 主机连接与发现页：干净利落的苹果原生质感，无花哨光斑与彩色边框
 struct ServerConnectView: View {
     @EnvironmentObject private var app: AppState
 
@@ -20,30 +20,25 @@ struct ServerConnectView: View {
             LiquidAmbientBackground()
 
             ScrollView {
-                VStack(spacing: 22) {
-                    // 品牌头图
-                    VStack(spacing: 14) {
-                        LanPlayerLogoMark(size: 64)
-                            .padding(.top, 26)
+                VStack(spacing: 24) {
+                    VStack(spacing: 12) {
+                        LanPlayerLogoMark(size: 56)
+                            .padding(.top, 36)
 
-                        VStack(spacing: 6) {
+                        VStack(spacing: 4) {
                             Text("LanPlayer")
-                                .font(.system(size: 32, weight: .bold, design: .rounded))
+                                .font(.system(size: 28, weight: .bold))
                                 .foregroundStyle(LPTheme.textPrimary)
-                            Text("连接家庭局域网或远程视频主机")
+                            Text("连接到你的 LanPlayer 主机")
                                 .font(.system(size: 14))
                                 .foregroundStyle(LPTheme.textSecondary)
                         }
                     }
 
-                    // 主连接液态玻璃面板
+                    // 连接表单卡片
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("主机地址")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(LPTheme.textSecondary)
-
-                        LiquidGlassField(icon: "server.rack") {
-                            TextField("例如 192.168.1.100:8098 或 https://...", text: $addressInput)
+                        LiquidGlassField(icon: "network") {
+                            TextField("192.168.1.100:8098 或 https://...", text: $addressInput)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .keyboardType(.URL)
@@ -53,61 +48,49 @@ struct ServerConnectView: View {
 
                         if let err = app.connectionError {
                             VStack(alignment: .leading, spacing: 8) {
-                                HStack(alignment: .top, spacing: 8) {
-                                    Image(systemName: "exclamationmark.circle.fill")
-                                        .foregroundStyle(LPTheme.danger)
-                                    Text(err)
-                                        .font(.system(size: 12.5))
-                                        .foregroundStyle(LPTheme.danger)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
+                                Text(err)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(LPTheme.danger)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 if err.contains("本地网络") {
-                                    Button {
+                                    Button("前往系统设置") {
                                         if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
                                             UIApplication.shared.open(settingsURL)
                                         }
-                                    } label: {
-                                        Label("前往系统设置开启「本地网络」", systemImage: "gear")
-                                            .font(.system(size: 12.5, weight: .semibold))
-                                            .foregroundStyle(LPTheme.accentBright)
-                                            .padding(.horizontal, 12)
-                                            .padding(.vertical, 6)
                                     }
-                                    .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent)))
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(LPTheme.accent)
                                 }
                             }
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .liquidGlassCard(.tinted(LPTheme.danger.opacity(0.35)), cornerRadius: 14, shadowRadius: 0)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LPTheme.danger.opacity(0.12)))
                         }
 
                         Button {
                             Haptics.medium()
                             connectManual()
                         } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "bolt.horizontal.fill")
-                                Text("连接主机")
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 50)
+                            Text("连接")
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 48)
                         }
-                        .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 16))
+                        .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 13))
                         .disabled(addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .opacity(addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.55 : 1)
+                        .opacity(addressInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
 
                         HStack(spacing: 10) {
                             Button {
                                 Haptics.light()
                                 showQRScanner = true
                             } label: {
-                                Label("扫码连接", systemImage: "qrcode.viewfinder")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(LPTheme.cyan)
+                                Label("扫码", systemImage: "qrcode.viewfinder")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(LPTheme.textPrimary)
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
+                                    .frame(height: 42)
                             }
-                            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 14))
+                            .buttonStyle(LiquidGlassButtonStyle(variant: .regular, cornerRadius: 12))
 
                             Button {
                                 Haptics.light()
@@ -115,197 +98,172 @@ struct ServerConnectView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     if isScanningLAN {
-                                        ProgressView().tint(LPTheme.accentBright).scaleEffect(0.8)
+                                        ProgressView().tint(LPTheme.textPrimary).scaleEffect(0.8)
                                     } else {
-                                        Image(systemName: "dot.radiowaves.left.and.right")
+                                        Image(systemName: "wifi")
                                     }
-                                    Text(isScanningLAN ? "扫描中…" : "发现局域网")
+                                    Text(isScanningLAN ? "扫描中…" : "扫描局域网")
                                 }
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(LPTheme.accentBright)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(LPTheme.textPrimary)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 44)
+                                .frame(height: 42)
                             }
-                            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent), cornerRadius: 14))
+                            .buttonStyle(LiquidGlassButtonStyle(variant: .regular, cornerRadius: 12))
                             .disabled(isScanningLAN)
                         }
 
-                        // 可展开的高级连接选项（自签证书 / 绕过代理）
-                        Button {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                showAdvancedOptions.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "slider.horizontal.3")
-                                    .font(.system(size: 12))
-                                Text("高级连接选项")
-                                    .font(.system(size: 12.5, weight: .medium))
-                                Spacer()
-                                Image(systemName: showAdvancedOptions ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 11, weight: .semibold))
-                            }
-                            .foregroundStyle(LPTheme.textSecondary)
-                            .padding(.top, 4)
-                        }
-
-                        if showAdvancedOptions {
+                        DisclosureGroup("高级选项", isExpanded: $showAdvancedOptions) {
                             VStack(spacing: 10) {
-                                Toggle(isOn: $app.allowSelfSignedTLS) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("允许自签名 HTTPS 证书")
-                                            .font(.system(size: 13.5, weight: .medium))
-                                            .foregroundStyle(LPTheme.textPrimary)
-                                        Text("适用于自建内网 HTTPS 反向代理或 NAS 自签证书")
-                                            .font(.system(size: 11.5))
-                                            .foregroundStyle(LPTheme.textSecondary)
-                                    }
-                                }
-                                .tint(LPTheme.accent)
+                                Toggle("允许自签名 HTTPS 证书", isOn: $app.allowSelfSignedTLS)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(LPTheme.textPrimary)
+                                    .tint(LPTheme.accent)
 
-                                Divider().overlay(Color.white.opacity(0.08))
+                                Divider().overlay(LPTheme.hairline)
 
-                                Toggle(isOn: $app.bypassSystemProxy) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("强制绕过系统 HTTP 代理")
-                                            .font(.system(size: 13.5, weight: .medium))
-                                            .foregroundStyle(LPTheme.textPrimary)
-                                        Text("手机开启 Clash/小火箭等代理导致内网连不上时开启")
-                                            .font(.system(size: 11.5))
-                                            .foregroundStyle(LPTheme.textSecondary)
-                                    }
-                                }
-                                .tint(LPTheme.accent)
+                                Toggle("绕过系统 HTTP 代理", isOn: $app.bypassSystemProxy)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(LPTheme.textPrimary)
+                                    .tint(LPTheme.accent)
                             }
-                            .padding(12)
-                            .liquidGlassCard(.clear, cornerRadius: 14, shadowRadius: 0)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
+                            .padding(.top, 10)
                         }
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(LPTheme.textSecondary)
+                        .tint(LPTheme.textSecondary)
                     }
-                    .padding(20)
-                    .liquidGlassCard(.regular, cornerRadius: LPTheme.panelCornerRadius, shadowRadius: 22)
+                    .padding(18)
+                    .liquidGlassCard(.regular, cornerRadius: 20)
 
                     // 局域网发现结果
                     if !discoveredHosts.isEmpty || hasScannedOnce {
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Label("局域网发现", systemImage: "wifi")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(LPTheme.textPrimary)
+                                Text("局域网发现")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(LPTheme.textSecondary)
                                 Spacer()
-                                HStack(spacing: 6) {
+                                HStack(spacing: 5) {
                                     Text("端口")
                                         .font(.system(size: 12))
                                         .foregroundStyle(LPTheme.textSecondary)
                                     TextField("8098", text: $scanPortText)
                                         .keyboardType(.numberPad)
-                                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                        .font(.system(size: 12, weight: .medium, design: .monospaced))
                                         .foregroundStyle(LPTheme.textPrimary)
-                                        .frame(width: 52)
+                                        .frame(width: 48)
                                         .multilineTextAlignment(.center)
-                                        .padding(.vertical, 4)
-                                        .liquidGlassCapsule(.clear, shadowRadius: 0)
+                                        .padding(.vertical, 3)
+                                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.08)))
                                 }
                             }
+                            .padding(.horizontal, 14)
 
-                            if discoveredHosts.isEmpty {
-                                Text("未在当前 Wi-Fi 网段（端口 \(scanPortText)）检测到运行中的 LanPlayer 主机，请确认电脑与手机在同一局域网或直接扫码连接。")
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(LPTheme.textSecondary)
-                                    .padding(.vertical, 4)
-                            } else {
-                                ForEach(discoveredHosts) { host in
-                                    Button {
-                                        Haptics.medium()
-                                        addressInput = host.baseURL
-                                        Task { await app.connect(to: host.baseURL, displayName: "局域网主机 \(host.ip)") }
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            TintedIconCircle(systemName: "desktopcomputer", color: LPTheme.accentBright, size: 38, iconSize: 17)
-
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(host.baseURL)
-                                                    .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                                                    .foregroundStyle(LPTheme.textPrimary)
-                                                Text("LanPlayer v\(host.version.isEmpty ? "1.x" : host.version) · \(host.loginRequired ? "需要登录" : "支持访客")")
-                                                    .font(.system(size: 12))
-                                                    .foregroundStyle(LPTheme.textSecondary)
+                            VStack(spacing: 0) {
+                                if discoveredHosts.isEmpty {
+                                    Text("未在当前 Wi-Fi 网段（端口 \(scanPortText)）发现主机。")
+                                        .font(.system(size: 13.5))
+                                        .foregroundStyle(LPTheme.textSecondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(16)
+                                } else {
+                                    ForEach(Array(discoveredHosts.enumerated()), id: \.element.id) { idx, host in
+                                        if idx > 0 { Divider().overlay(LPTheme.hairline).padding(.leading, 16) }
+                                        Button {
+                                            Haptics.medium()
+                                            addressInput = host.baseURL
+                                            Task { await app.connect(to: host.baseURL, displayName: host.ip) }
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                Image(systemName: "desktopcomputer")
+                                                    .font(.system(size: 18))
+                                                    .foregroundStyle(LPTheme.accent)
+                                                    .frame(width: 24)
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(host.baseURL)
+                                                        .font(.system(size: 14.5, weight: .medium, design: .monospaced))
+                                                        .foregroundStyle(LPTheme.textPrimary)
+                                                    Text("v\(host.version.isEmpty ? "1.x" : host.version) · \(host.loginRequired ? "需要登录" : "允许访客")")
+                                                        .font(.system(size: 12))
+                                                        .foregroundStyle(LPTheme.textSecondary)
+                                                }
+                                                Spacer()
+                                                Image(systemName: "chevron.right")
+                                                    .font(.system(size: 12, weight: .semibold))
+                                                    .foregroundStyle(LPTheme.textTertiary)
                                             }
-                                            Spacer()
-                                            Image(systemName: "arrow.right.circle.fill")
-                                                .font(.system(size: 20))
-                                                .foregroundStyle(LPTheme.accentBright)
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 12)
+                                            .contentShape(Rectangle())
                                         }
-                                        .padding(12)
-                                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.28)))
-                                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(LPTheme.accent.opacity(0.32), lineWidth: 0.9))
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                 }
                             }
+                            .liquidGlassCard(.regular, cornerRadius: 16)
                         }
-                        .padding(18)
-                        .liquidGlassCard(.regular, cornerRadius: 22, shadowRadius: 16)
                     }
 
-                    // 历史连接主机
+                    // 最近连接
                     if !app.serverStore.servers.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text("最近连接")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(LPTheme.textPrimary)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(LPTheme.textSecondary)
+                                .padding(.horizontal, 14)
 
-                            ForEach(app.serverStore.servers) { server in
-                                HStack(spacing: 12) {
-                                    Button {
-                                        Haptics.light()
-                                        addressInput = server.baseURL
-                                        Task { await app.connect(to: server.baseURL, displayName: server.name) }
-                                    } label: {
-                                        HStack(spacing: 12) {
-                                            TintedIconCircle(
-                                                systemName: server.baseURL.hasPrefix("https") ? "globe" : "house.fill",
-                                                color: server.baseURL.hasPrefix("https") ? LPTheme.indigo : LPTheme.accentBright,
-                                                size: 38,
-                                                iconSize: 16
-                                            )
-
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(server.name)
-                                                    .font(.system(size: 15, weight: .semibold))
-                                                    .foregroundStyle(LPTheme.textPrimary)
-                                                    .lineLimit(1)
-                                                Text(server.baseURL)
-                                                    .font(.system(size: 12, design: .monospaced))
+                            VStack(spacing: 0) {
+                                ForEach(Array(app.serverStore.servers.enumerated()), id: \.element.id) { idx, server in
+                                    if idx > 0 { Divider().overlay(LPTheme.hairline).padding(.leading, 16) }
+                                    HStack(spacing: 12) {
+                                        Button {
+                                            Haptics.light()
+                                            addressInput = server.baseURL
+                                            Task { await app.connect(to: server.baseURL, displayName: server.name) }
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                Image(systemName: server.baseURL.hasPrefix("https") ? "globe" : "desktopcomputer")
+                                                    .font(.system(size: 17))
                                                     .foregroundStyle(LPTheme.textSecondary)
-                                                    .lineLimit(1)
-                                            }
-                                            Spacer()
-                                        }
-                                    }
-                                    .buttonStyle(.plain)
+                                                    .frame(width: 24)
 
-                                    Button {
-                                        Haptics.light()
-                                        app.serverStore.remove(server)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                            .font(.system(size: 14))
-                                            .foregroundStyle(LPTheme.danger.opacity(0.85))
-                                            .padding(8)
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(server.name)
+                                                        .font(.system(size: 15, weight: .medium))
+                                                        .foregroundStyle(LPTheme.textPrimary)
+                                                        .lineLimit(1)
+                                                    Text(server.baseURL)
+                                                        .font(.system(size: 12, design: .monospaced))
+                                                        .foregroundStyle(LPTheme.textSecondary)
+                                                        .lineLimit(1)
+                                                }
+                                                Spacer()
+                                            }
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Button {
+                                            Haptics.light()
+                                            app.serverStore.remove(server)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .font(.system(size: 14))
+                                                .foregroundStyle(LPTheme.textTertiary)
+                                                .padding(6)
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 12)
                                 }
-                                .padding(12)
-                                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.28)))
-                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.16), lineWidth: 0.9))
                             }
+                            .liquidGlassCard(.regular, cornerRadius: 16)
                         }
-                        .padding(18)
-                        .liquidGlassCard(.regular, cornerRadius: 22, shadowRadius: 16)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 18)
                 .padding(.bottom, 40)
             }
             .scrollDismissesKeyboard(.interactively)

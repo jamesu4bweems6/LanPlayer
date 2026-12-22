@@ -1,71 +1,69 @@
 import SwiftUI
 
-/// 液态玻璃媒体库磁贴（按库类型区分色彩主题：电影=靛紫、剧集=科技青、个人视频=翡翠、锁定=琥珀）
+/// 克制原生质感的媒体库卡片（无多余圆框与霓虹边框）
 struct LibraryGlassTile: View {
     let library: LibraryItem
 
-    private var themeColor: Color {
-        LPTheme.libraryTint(kind: library.kind, locked: library.locked)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                TintedIconCircle(
-                    systemName: library.locked ? "lock.fill" : library.kindIcon,
-                    color: themeColor,
-                    size: 40,
-                    iconSize: 18
-                )
+            HStack(alignment: .center) {
+                Image(systemName: library.locked ? "lock.fill" : library.kindIcon)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(library.locked ? LPTheme.warning : LPTheme.accent)
 
                 Spacer()
 
                 if library.protected {
-                    Image(systemName: library.locked ? "lock.shield.fill" : "lock.open.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(library.locked ? LPTheme.amber : LPTheme.accentBright)
-                        .padding(6)
-                        .background(Circle().fill((library.locked ? LPTheme.amber : LPTheme.accent).opacity(0.18)))
+                    Image(systemName: library.locked ? "lock.fill" : "lock.open")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(library.locked ? LPTheme.warning : LPTheme.textSecondary)
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(library.name)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 15.5, weight: .semibold))
                     .foregroundStyle(LPTheme.textPrimary)
                     .lineLimit(1)
 
-                Text(library.locked ? "需要 PIN 解锁" : "\(library.kindDisplayName) · \(library.count) 项")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(library.locked ? LPTheme.amber : LPTheme.textSecondary)
+                Text(library.locked ? "需要 PIN 解锁" : "\(library.kindDisplayName) · \(library.count)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(library.locked ? LPTheme.warning : LPTheme.textSecondary)
                     .lineLimit(1)
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .liquidGlassCard(.tinted(themeColor.opacity(0.45)), cornerRadius: 20, shadowRadius: 12)
+        .liquidGlassCard(.regular, cornerRadius: LPTheme.cardCornerRadius)
     }
 }
 
-/// 液态玻璃视频卡片：严格锁死宽高比防止网格溢出，高对比彩色语义微标，等高底部标题区
+/// 极简影院级视频卡片（把画面完全留给封面本身，告别四角贴满大药丸）
 struct VideoGlassCard: View {
     let video: VideoItem
     var isPoster: Bool = false
-    var showResumeBadge: Bool = false
+    var showResumeInfo: Bool = false
 
     private var aspectRatio: CGFloat {
         isPoster ? (2.0 / 3.0) : (16.0 / 9.0)
     }
 
-    private var subtitleText: String {
-        if !video.year.isEmpty { return video.year }
-        if let folder = video.lastFolderName { return folder }
-        if !video.codec.isEmpty { return video.codec.uppercased() }
-        return " "
+    private var secondaryLine: String {
+        if showResumeInfo && video.canResume {
+            let remaining = max(0, video.duration - video.position)
+            return remaining > 0 ? "已看 \(LPFormat.duration(video.position)) · 剩 \(LPFormat.duration(remaining))" : "已看 \(LPFormat.duration(video.position))"
+        }
+        var parts: [String] = []
+        if !video.year.isEmpty { parts.append(video.year) }
+        if !video.rating.isEmpty { parts.append("★ \(video.rating)") }
+        if let res = video.resolutionLabel, parts.count < 2 { parts.append(res) }
+        if parts.isEmpty, let folder = video.lastFolderName { parts.append(folder) }
+        if parts.isEmpty, !video.codec.isEmpty { parts.append(video.codec.uppercased()) }
+        return parts.isEmpty ? " " : parts.joined(separator: " · ")
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             Color.clear
                 .aspectRatio(aspectRatio, contentMode: .fit)
                 .overlay {
@@ -73,123 +71,83 @@ struct VideoGlassCard: View {
                         videoID: video.id,
                         coverVersion: video.cover,
                         contentMode: .fill,
-                        placeholderIcon: isPoster ? "film.stack" : "play.rectangle"
+                        placeholderIcon: isPoster ? "film" : "play.rectangle"
                     )
                 }
                 .overlay {
+                    // 仅在底部做轻微渐变承托时长文字与进度细线
                     LinearGradient(
-                        colors: [Color.black.opacity(0.18), .clear, Color.black.opacity(0.78)],
+                        colors: [.clear, .clear, Color.black.opacity(0.62)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 }
-                .overlay(alignment: .top) {
-                    HStack(spacing: 6) {
-                        if let res = video.resolutionLabel {
-                            GlassBadge(
-                                text: res,
-                                tint: LPTheme.accentBright,
-                                backgroundColor: Color(red: 0.05, green: 0.16, blue: 0.09).opacity(0.82),
-                                variant: .tinted(LPTheme.accent)
-                            )
-                        }
-                        Spacer(minLength: 4)
-                        if video.favorite {
-                            Image(systemName: "heart.fill")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(LPTheme.coral)
-                                .padding(6)
-                                .background(Circle().fill(Color.black.opacity(0.58)))
-                                .overlay(Circle().stroke(LPTheme.coral.opacity(0.55), lineWidth: 0.8))
-                        }
+                .overlay(alignment: .topTrailing) {
+                    if video.favorite {
+                        Image(systemName: "heart.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(LPTheme.favorite)
+                            .shadow(color: .black.opacity(0.6), radius: 3, y: 1)
+                            .padding(8)
                     }
-                    .padding(8)
                 }
                 .overlay(alignment: .bottom) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            if showResumeBadge && video.canResume {
-                                GlassBadge(
-                                    text: "续播 \(LPFormat.duration(video.position))",
-                                    icon: "play.fill",
-                                    tint: LPTheme.accentInk,
-                                    backgroundColor: LPTheme.accentBright,
-                                    variant: .prominent
-                                )
-                            } else if !video.rating.isEmpty {
-                                GlassBadge(
-                                    text: video.rating,
-                                    icon: "star.fill",
-                                    tint: LPTheme.amber,
-                                    backgroundColor: Color(red: 0.18, green: 0.13, blue: 0.03).opacity(0.82),
-                                    variant: .tinted(LPTheme.amber)
-                                )
-                            } else if video.ended {
-                                GlassBadge(
-                                    text: "已看完",
-                                    icon: "checkmark",
-                                    tint: LPTheme.accentBright,
-                                    backgroundColor: Color(red: 0.05, green: 0.16, blue: 0.09).opacity(0.82),
-                                    variant: .tinted(LPTheme.accent)
-                                )
+                    VStack(spacing: 5) {
+                        HStack {
+                            if video.ended && !showResumeInfo {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(LPTheme.accent)
+                                    .shadow(color: .black.opacity(0.6), radius: 2)
                             }
-                            Spacer(minLength: 4)
+                            Spacer()
                             if video.duration > 0 {
                                 Text(LPFormat.duration(video.duration))
-                                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(Color.black.opacity(0.72)))
-                                    .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 0.6))
+                                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(.white.opacity(0.95))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2.5)
+                                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.black.opacity(0.62)))
                             }
                         }
+                        .padding(.horizontal, 7)
 
                         if video.progressRatio > 0.01 {
                             GeometryReader { bar in
                                 ZStack(alignment: .leading) {
-                                    Capsule().fill(Color.white.opacity(0.28))
-                                    Capsule()
-                                        .fill(LPTheme.brandGradient)
+                                    Rectangle().fill(Color.white.opacity(0.24))
+                                    Rectangle()
+                                        .fill(LPTheme.accent)
                                         .frame(width: bar.size.width * CGFloat(video.progressRatio))
                                 }
                             }
-                            .frame(height: 3.5)
+                            .frame(height: 3)
                         }
                     }
-                    .padding(8)
+                    .padding(.bottom, video.progressRatio > 0.01 ? 0 : 6)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: LPTheme.posterCornerRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: LPTheme.posterCornerRadius, style: .continuous)
-                        .stroke(
-                            LinearGradient(
-                                colors: [.white.opacity(0.32), .white.opacity(0.06), LPTheme.accent.opacity(0.24)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 0.9
-                        )
+                        .stroke(Color.white.opacity(0.10), lineWidth: 0.5)
                 )
-                .shadow(color: .black.opacity(0.38), radius: 10, y: 5)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(video.title)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(LPTheme.textPrimary)
                     .lineLimit(1)
 
-                Text(subtitleText)
+                Text(secondaryLine)
                     .font(.system(size: 11.5))
                     .foregroundStyle(LPTheme.textSecondary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 2)
         }
     }
 }
 
-/// 扫描进行中的液态玻璃状态胶囊
+/// 后台扫描状态细条
 struct ScanProgressBanner: View {
     let scan: ScanState
 
@@ -197,37 +155,36 @@ struct ScanProgressBanner: View {
         if scan.running {
             HStack(spacing: 10) {
                 ProgressView()
-                    .tint(LPTheme.accentBright)
+                    .tint(LPTheme.accent)
                     .scaleEffect(0.85)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(scan.library.isEmpty ? "主机正在扫描媒体库…" : "正在扫描「\(scan.library)」")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(LPTheme.textPrimary)
-                    if scan.total > 0 {
-                        Text("已处理 \(scan.done) / \(scan.total)")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(LPTheme.accentBright)
-                    }
-                }
+                Text(scan.library.isEmpty ? "正在扫描媒体库…" : "正在扫描「\(scan.library)」")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(LPTheme.textPrimary)
+                    .lineLimit(1)
                 Spacer()
+                if scan.total > 0 {
+                    Text("\(scan.done)/\(scan.total)")
+                        .font(.system(size: 12, weight: .medium, design: .monospaced))
+                        .foregroundStyle(LPTheme.textSecondary)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .liquidGlassCard(.tinted(LPTheme.accent), cornerRadius: 16, shadowRadius: 8)
+            .liquidGlassCard(.regular, cornerRadius: 12)
         }
     }
 }
 
-/// 首页区块标题栏
+/// Apple TV 风格简洁区块标题（无多余胶囊框）
 struct GlassSectionHeader: View {
     let title: String
     var actionTitle: String? = nil
     var onAction: (() -> Void)? = nil
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.system(size: 19, weight: .bold))
+                .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(LPTheme.textPrimary)
                 .lineLimit(1)
             Spacer(minLength: 8)
@@ -239,14 +196,10 @@ struct GlassSectionHeader: View {
                     HStack(spacing: 3) {
                         Text(actionTitle)
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 10.5, weight: .bold))
+                            .font(.system(size: 11, weight: .semibold))
                     }
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(LPTheme.accentBright)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(LPTheme.accent.opacity(0.16)))
-                    .overlay(Capsule().stroke(LPTheme.accent.opacity(0.45), lineWidth: 0.9))
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(LPTheme.textSecondary)
                 }
                 .buttonStyle(.plain)
             }

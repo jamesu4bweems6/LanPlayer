@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 影片详情页：安全边界模糊海报背景 + 着色液态玻璃行动按钮、元数据卡与同目录推荐
+/// Apple TV 风格影片详情页：开放通透的视觉呼吸感、干净元数据行与原生态分组信息卡
 struct VideoDetailView: View {
     @EnvironmentObject private var app: AppState
 
@@ -24,11 +24,13 @@ struct VideoDetailView: View {
 
     var body: some View {
         ZStack {
-            LiquidAmbientBackground(intensity: 0.85)
+            LiquidAmbientBackground()
 
             if let errorMessage, currentVideo == nil {
-                VStack(spacing: 14) {
-                    TintedIconCircle(systemName: "exclamationmark.triangle", color: LPTheme.amber, size: 58, iconSize: 26)
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(LPTheme.textSecondary)
                     Text(errorMessage)
                         .font(.system(size: 14))
                         .foregroundStyle(LPTheme.textSecondary)
@@ -37,23 +39,23 @@ struct VideoDetailView: View {
                         Task { await loadDetail() }
                     } label: {
                         Text("重试")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(LPTheme.accentBright)
-                            .padding(.horizontal, 24)
-                            .frame(height: 42)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(LPTheme.textPrimary)
+                            .padding(.horizontal, 22)
+                            .frame(height: 38)
                     }
-                    .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent), cornerRadius: 14))
+                    .buttonStyle(LiquidGlassButtonStyle(variant: .regular, cornerRadius: 10))
                 }
                 .padding(24)
             } else if let v = currentVideo {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 22) {
                         heroArtwork(v)
-                        mainInfoCard(v)
-                        technicalSpecsCard(v)
+                        mainDetailSection(v)
+                        technicalSpecsSection(v)
 
                         if !related.isEmpty {
-                            VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 11) {
                                 GlassSectionHeader(title: "同一文件夹")
                                     .padding(.horizontal, 16)
 
@@ -62,36 +64,35 @@ struct VideoDetailView: View {
                                         ForEach(related) { item in
                                             NavigationLink(value: item) {
                                                 VideoGlassCard(video: item, isPoster: false)
-                                                    .frame(width: 206)
+                                                    .frame(width: 204)
                                             }
                                             .buttonStyle(.plain)
                                         }
                                     }
                                     .padding(.horizontal, 16)
                                 }
+                                .scrollClipDisabled()
                             }
                         }
                     }
                     .padding(.top, 8)
-                    .padding(.bottom, 32)
+                    .padding(.bottom, 36)
                 }
             } else if isLoading {
                 ProgressView()
-                    .tint(LPTheme.accentBright)
-                    .scaleEffect(1.2)
+                    .tint(LPTheme.accent)
             }
         }
-        // 将动态虚化封面置于 .background 中，绝不撑大主内容宽度
         .background {
             if let v = currentVideo, v.cover > 0 {
                 GeometryReader { geo in
                     AuthenticatedCoverView(videoID: v.id, coverVersion: v.cover, contentMode: .fill)
                         .frame(width: geo.size.width, height: geo.size.height)
-                        .blur(radius: 40)
-                        .opacity(0.32)
+                        .blur(radius: 48)
+                        .opacity(0.28)
                         .overlay(
                             LinearGradient(
-                                colors: [LPTheme.bgDeep.opacity(0.35), LPTheme.bgDeep.opacity(0.86), LPTheme.bgDeep],
+                                colors: [LPTheme.bgCanvas.opacity(0.35), LPTheme.bgCanvas.opacity(0.88), LPTheme.bgCanvas],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -113,136 +114,118 @@ struct VideoDetailView: View {
             HStack {
                 Spacer()
                 AuthenticatedCoverView(videoID: v.id, coverVersion: v.cover, contentMode: .fill)
-                    .frame(width: 200, height: 300)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .frame(width: 196, height: 294)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .stroke(Color.white.opacity(0.32), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 0.6)
                     )
-                    .shadow(color: .black.opacity(0.55), radius: 22, y: 10)
+                    .shadow(color: .black.opacity(0.5), radius: 20, y: 10)
                 Spacer()
             }
+            .padding(.top, 4)
         } else {
-            Color.clear
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .overlay {
-                    AuthenticatedCoverView(videoID: v.id, coverVersion: v.cover, contentMode: .fill)
-                }
-                .overlay {
-                    LinearGradient(
-                        colors: [.clear, Color.black.opacity(0.55)],
-                        startPoint: .center,
-                        endPoint: .bottom
-                    )
-                }
-                .overlay {
-                    Button {
-                        Haptics.medium()
-                        app.play(videoID: v.id, startAtZero: false)
-                    } label: {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 26, weight: .bold))
-                            .foregroundStyle(LPTheme.accentInk)
-                            .frame(width: 64, height: 64)
-                            .background(Circle().fill(LPTheme.brandGradient))
-                            .overlay(Circle().stroke(Color.white.opacity(0.55), lineWidth: 1.2))
-                            .shadow(color: LPTheme.accent.opacity(0.55), radius: 16, y: 6)
+            Button {
+                Haptics.medium()
+                app.play(videoID: v.id, startAtZero: false)
+            } label: {
+                Color.clear
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay {
+                        AuthenticatedCoverView(videoID: v.id, coverVersion: v.cover, contentMode: .fill)
                     }
-                    .buttonStyle(.plain)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .stroke(Color.white.opacity(0.28), lineWidth: 1.0)
-                )
-                .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
-                .padding(.horizontal, 16)
+                    .overlay {
+                        Color.black.opacity(0.18)
+                    }
+                    .overlay {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 60, height: 60)
+                            .liquidGlass(.regular, in: Circle(), interactive: true, shadowRadius: 12, floating: true)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.white.opacity(0.12), lineWidth: 0.6)
+                    )
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
         }
     }
 
-    private func mainInfoCard(_ v: VideoItem) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private func mainDetailSection(_ v: VideoItem) -> some View {
+        VStack(alignment: v.hasPoster ? .center : .leading, spacing: 12) {
             if let library {
-                HStack(spacing: 6) {
-                    Image(systemName: "folder.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(LPTheme.accentBright)
-                    Text(v.folder.isEmpty ? library.name : "\(library.name) / \(v.folder)")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(LPTheme.textSecondary)
-                        .lineLimit(1)
-                }
+                Text(v.folder.isEmpty ? library.name : "\(library.name) / \(v.folder)")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(LPTheme.textSecondary)
+                    .lineLimit(1)
             }
 
             Text(v.title)
-                .font(.system(size: 22, weight: .bold))
+                .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(LPTheme.textPrimary)
+                .multilineTextAlignment(v.hasPoster ? .center : .leading)
                 .fixedSize(horizontal: false, vertical: true)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 7) {
-                    if !v.year.isEmpty {
-                        GlassBadge(text: v.year, tint: LPTheme.textPrimary, variant: .regular)
-                    }
-                    if !v.rating.isEmpty {
-                        GlassBadge(text: v.rating, icon: "star.fill", tint: LPTheme.amber, variant: .tinted(LPTheme.amber))
-                    }
-                    if let res = v.resolutionLabel {
-                        GlassBadge(text: res, tint: LPTheme.accentBright, variant: .tinted(LPTheme.accent))
-                    }
-                    if !v.fileExtension.isEmpty {
-                        GlassBadge(text: v.fileExtension.uppercased(), tint: LPTheme.cyan, variant: .tinted(LPTheme.cyan))
-                    }
-                    if v.duration > 0 {
-                        GlassBadge(text: LPFormat.duration(v.duration), icon: "clock", tint: LPTheme.textPrimary, variant: .regular)
-                    }
-                    if v.size > 0 {
-                        GlassBadge(text: LPFormat.fileSize(v.size), tint: LPTheme.textSecondary, variant: .regular)
-                    }
-                    if v.ended {
-                        GlassBadge(text: "已看完", icon: "checkmark.circle.fill", tint: LPTheme.accentBright, variant: .tinted(LPTheme.accent))
+            // 简洁干净的单行元数据（告别满屏彩色药丸）
+            HStack(spacing: 6) {
+                if !v.rating.isEmpty {
+                    HStack(spacing: 3) {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(LPTheme.star)
+                        Text(v.rating)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(LPTheme.textPrimary)
                     }
                 }
+                let metaText = metadataParts(for: v).joined(separator: " · ")
+                if !metaText.isEmpty {
+                    if !v.rating.isEmpty {
+                        Text("·").foregroundStyle(LPTheme.textTertiary)
+                    }
+                    Text(metaText)
+                        .font(.system(size: 13))
+                        .foregroundStyle(LPTheme.textSecondary)
+                }
             }
+            .multilineTextAlignment(v.hasPoster ? .center : .leading)
 
             if !v.genre.isEmpty {
                 Text(v.genre)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(LPTheme.cyan)
-            }
-
-            if !v.plot.isEmpty {
-                Text(v.plot)
-                    .font(.system(size: 14.5))
-                    .lineSpacing(4)
-                    .foregroundStyle(LPTheme.textPrimary.opacity(0.92))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 13))
+                    .foregroundStyle(LPTheme.textSecondary)
+                    .multilineTextAlignment(v.hasPoster ? .center : .leading)
             }
 
             if v.canResume && v.duration > 0 {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text("上次观看到 \(LPFormat.duration(v.position))")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(LPTheme.accentBright)
+                        Text("上次看到 \(LPFormat.duration(v.position))")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(LPTheme.accent)
                         Spacer()
                         Text("\(Int((v.progressRatio * 100).rounded()))%")
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(LPTheme.textSecondary)
                     }
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.18))
+                            Capsule().fill(Color.white.opacity(0.14))
                             Capsule()
-                                .fill(LPTheme.brandGradient)
+                                .fill(LPTheme.accent)
                                 .frame(width: geo.size.width * CGFloat(v.progressRatio))
                         }
                     }
-                    .frame(height: 5)
+                    .frame(height: 4)
                 }
                 .padding(.top, 2)
             }
 
+            // 行动按钮组
             VStack(spacing: 10) {
                 Button {
                     Haptics.medium()
@@ -250,12 +233,12 @@ struct VideoDetailView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "play.fill")
-                        Text(v.canResume ? "继续播放 · \(LPFormat.duration(v.position))" : "立即播放")
+                        Text(v.canResume ? "继续播放 · \(LPFormat.duration(v.position))" : "播放")
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: 50)
+                    .frame(height: 48)
                 }
-                .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 16))
+                .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 14))
 
                 HStack(spacing: 10) {
                     if v.canResume {
@@ -264,71 +247,92 @@ struct VideoDetailView: View {
                             app.play(videoID: v.id, startAtZero: true)
                         } label: {
                             Label("从头播放", systemImage: "arrow.counterclockwise")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(LPTheme.cyan)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(LPTheme.textPrimary)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 44)
+                                .frame(height: 42)
                         }
-                        .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 14))
+                        .buttonStyle(LiquidGlassButtonStyle(variant: .regular, cornerRadius: 12))
                     }
 
                     Button {
                         toggleFavorite(v)
                     } label: {
                         Label(v.favorite ? "已收藏" : "收藏", systemImage: v.favorite ? "heart.fill" : "heart")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(v.favorite ? LPTheme.coral : LPTheme.textPrimary)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(v.favorite ? LPTheme.favorite : LPTheme.textPrimary)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 44)
+                            .frame(height: 42)
                     }
-                    .buttonStyle(LiquidGlassButtonStyle(
-                        variant: v.favorite ? .tinted(LPTheme.coral) : .regular,
-                        cornerRadius: 14
-                    ))
+                    .buttonStyle(LiquidGlassButtonStyle(variant: .regular, cornerRadius: 12))
                     .disabled(isTogglingFavorite)
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, 6)
+
+            if !v.plot.isEmpty {
+                Text(v.plot)
+                    .font(.system(size: 14.5))
+                    .lineSpacing(4.5)
+                    .foregroundStyle(LPTheme.textPrimary.opacity(0.88))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 6)
+            }
         }
-        .padding(18)
-        .liquidGlassCard(.regular, cornerRadius: 24, shadowRadius: 16)
         .padding(.horizontal, 16)
     }
 
-    private func technicalSpecsCard(_ v: VideoItem) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("视频信息", systemImage: "info.circle.fill")
-                .font(.system(size: 15.5, weight: .bold))
-                .foregroundStyle(LPTheme.accentBright)
+    private func technicalSpecsSection(_ v: VideoItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("文件信息")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(LPTheme.textSecondary)
+                .padding(.horizontal, 20)
 
-            specRow(label: "文件名", value: v.fileName)
-            if !v.codec.isEmpty {
-                let dims = (v.width > 0 && v.height > 0) ? " · \(v.width) × \(v.height)" : ""
-                specRow(label: "视频流", value: "\(v.codec.uppercased())\(dims)")
+            VStack(spacing: 0) {
+                specRow(label: "文件名", value: v.fileName)
+                if !v.codec.isEmpty {
+                    Divider().overlay(LPTheme.hairline).padding(.leading, 16)
+                    let dims = (v.width > 0 && v.height > 0) ? " · \(v.width)×\(v.height)" : ""
+                    specRow(label: "视频", value: "\(v.codec.uppercased())\(dims)")
+                }
+                if !v.audio.isEmpty {
+                    Divider().overlay(LPTheme.hairline).padding(.leading, 16)
+                    specRow(label: "音频", value: v.audio.uppercased())
+                }
+                Divider().overlay(LPTheme.hairline).padding(.leading, 16)
+                specRow(label: "大小", value: LPFormat.fileSize(v.size))
+                Divider().overlay(LPTheme.hairline).padding(.leading, 16)
+                specRow(label: "添加时间", value: LPFormat.date(v.added))
             }
-            if !v.audio.isEmpty {
-                specRow(label: "音频流", value: v.audio.uppercased())
-            }
-            specRow(label: "文件大小", value: LPFormat.fileSize(v.size))
-            specRow(label: "添加时间", value: LPFormat.date(v.added))
+            .liquidGlassCard(.regular, cornerRadius: 16)
+            .padding(.horizontal, 16)
         }
-        .padding(18)
-        .liquidGlassCard(.regular, cornerRadius: 22, shadowRadius: 14)
-        .padding(.horizontal, 16)
     }
 
     private func specRow(label: String, value: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text(label)
-                .font(.system(size: 13))
+                .font(.system(size: 14))
                 .foregroundStyle(LPTheme.textSecondary)
-                .frame(width: 68, alignment: .leading)
+            Spacer(minLength: 12)
             Text(value)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 14))
                 .foregroundStyle(LPTheme.textPrimary)
                 .multilineTextAlignment(.trailing)
-                .frame(maxWidth: .infinity, alignment: .trailing)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    private func metadataParts(for v: VideoItem) -> [String] {
+        var list: [String] = []
+        if !v.year.isEmpty { list.append(v.year) }
+        if let res = v.resolutionLabel { list.append(res) }
+        if !v.fileExtension.isEmpty { list.append(v.fileExtension.uppercased()) }
+        if v.duration > 0 { list.append(LPFormat.duration(v.duration)) }
+        if v.ended { list.append("已看完") }
+        return list
     }
 
     private func loadDetail() async {
@@ -359,7 +363,7 @@ struct VideoDetailView: View {
             do {
                 try await app.api.setFavorite(videoID: v.id, isFavorite: nextValue)
                 video?.favorite = nextValue
-                app.notify(nextValue ? "已加入我的收藏" : "已取消收藏")
+                app.notify(nextValue ? "已加入收藏" : "已取消收藏")
                 app.triggerRefresh()
             } catch let err as APIError where err.isUnauthorized {
                 app.handleSessionExpired()

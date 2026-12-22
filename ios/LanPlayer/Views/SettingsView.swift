@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 设置页：账户、服务器切换、原生播放器偏好与管理员主机服务状态
+/// 原生 iOS Inset Grouped 风格设置页
 struct SettingsView: View {
     @EnvironmentObject private var app: AppState
 
@@ -13,12 +13,12 @@ struct SettingsView: View {
             LiquidAmbientBackground()
 
             ScrollView {
-                VStack(spacing: 18) {
-                    accountCard
-                    serverCard
-                    playbackPreferencesCard
+                VStack(alignment: .leading, spacing: 22) {
+                    accountSection
+                    serverSection
+                    playbackSection
                     if app.user.admin {
-                        adminHostCard
+                        adminHostSection
                     }
                 }
                 .padding(.horizontal, 16)
@@ -35,7 +35,7 @@ struct SettingsView: View {
         .task(id: "\(app.user.admin)-\(app.refreshToken)") {
             await loadAdminStatus()
         }
-        .confirmationDialog("确定退出当前账户「\(app.user.name)」吗？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+        .confirmationDialog("确定退出账户「\(app.user.name)」吗？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
             Button("退出登录", role: .destructive) {
                 Task { await app.logout() }
             }
@@ -43,223 +43,234 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Account Card
+    // MARK: - Account Section
 
-    private var accountCard: some View {
-        HStack(spacing: 14) {
-            TintedIconCircle(
-                systemName: app.user.admin ? "crown.fill" : (app.authenticated ? "person.fill" : "person.crop.circle.badge.questionmark"),
-                color: app.user.admin ? LPTheme.amber : (app.authenticated ? LPTheme.accentBright : LPTheme.cyan),
-                size: 48,
-                iconSize: 22
-            )
+    private var accountSection: some View {
+        settingsGroup(title: "账户") {
+            HStack(spacing: 13) {
+                Image(systemName: app.authenticated ? "person.crop.circle.fill" : "person.crop.circle")
+                    .font(.system(size: 36, weight: .light))
+                    .foregroundStyle(app.authenticated ? LPTheme.accent : LPTheme.textSecondary)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(app.authenticated ? app.user.name : "访客")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(LPTheme.textPrimary)
-                Text(app.user.admin ? "管理员账户" : (app.authenticated ? "普通用户 · \(app.user.transcode ? "允许转码" : "仅原画")" : "登录后可同步收藏与续播进度"))
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(LPTheme.textSecondary)
-            }
-
-            Spacer()
-
-            if app.authenticated {
-                Button {
-                    showLogoutConfirm = true
-                } label: {
-                    Text("退出")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(LPTheme.danger)
-                        .padding(.horizontal, 14)
-                        .frame(height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(app.authenticated ? app.user.name : "访客")
+                        .font(.system(size: 16.5, weight: .semibold))
+                        .foregroundStyle(LPTheme.textPrimary)
+                    Text(app.user.admin ? "管理员" : (app.authenticated ? (app.user.transcode ? "普通用户 · 允许转码" : "普通用户 · 仅原画") : "未登录"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(LPTheme.textSecondary)
                 }
-                .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.danger)))
-            } else {
-                Button {
-                    app.showAuthSheet = true
-                } label: {
-                    Text("登录")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .padding(.horizontal, 16)
-                        .frame(height: 36)
+
+                Spacer()
+
+                if app.authenticated {
+                    Button {
+                        showLogoutConfirm = true
+                    } label: {
+                        Text("退出")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(LPTheme.danger)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        app.showAuthSheet = true
+                    } label: {
+                        Text("登录")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .padding(.horizontal, 16)
+                            .frame(height: 32)
+                    }
+                    .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 16))
                 }
-                .buttonStyle(LiquidAccentButtonStyle(cornerRadius: 18))
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
         }
-        .padding(18)
-        .liquidGlassCard(.regular, cornerRadius: 24, shadowRadius: 16)
     }
 
-    // MARK: - Server Card
+    // MARK: - Server Section
 
-    private var serverCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("已连接主机", systemImage: "server.rack")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(LPTheme.cyan)
-                Spacer()
-                if !app.serverVersion.isEmpty {
-                    GlassBadge(text: "v\(app.serverVersion)", tint: LPTheme.accentBright, variant: .tinted(LPTheme.accent))
-                }
-            }
-
+    private var serverSection: some View {
+        settingsGroup(title: "主机") {
             infoRow("地址", value: app.activeBaseURL ?? "-")
+            groupDivider
+            infoRow("版本", value: app.serverVersion.isEmpty ? "-" : "v\(app.serverVersion)")
+            groupDivider
             infoRow("可见媒体库", value: "\(app.libraries.count) 个")
-            infoRow("访问策略", value: app.loginRequired ? "需要账户登录" : "允许局域网访客")
-
+            groupDivider
+            infoRow("访问策略", value: app.loginRequired ? "需要登录" : "允许访客")
+            groupDivider
             Button {
                 Haptics.light()
                 app.disconnectServer()
             } label: {
-                Label("切换 / 管理主机", systemImage: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(LPTheme.cyan)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 42)
+                HStack {
+                    Text("切换主机")
+                        .font(.system(size: 15))
+                        .foregroundStyle(LPTheme.accent)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(LPTheme.textTertiary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.cyan), cornerRadius: 14))
+            .buttonStyle(.plain)
         }
-        .padding(18)
-        .liquidGlassCard(.regular, cornerRadius: 24, shadowRadius: 16)
     }
 
-    // MARK: - Playback Preferences Card
+    // MARK: - Playback Section
 
-    private var playbackPreferencesCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("播放体验", systemImage: "slider.horizontal.3")
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(LPTheme.accentBright)
-
+    private var playbackSection: some View {
+        settingsGroup(title: "播放") {
             Toggle(isOn: $app.autoPlayNext) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("自动连播下一集")
-                        .font(.system(size: 14.5, weight: .medium))
+                        .font(.system(size: 15))
                         .foregroundStyle(LPTheme.textPrimary)
-                    Text("视频播放结束时倒计时 5 秒自动续播同目录或队列下一条")
+                    Text("播完倒计时 5 秒自动播放下一条")
                         .font(.system(size: 12))
                         .foregroundStyle(LPTheme.textSecondary)
                 }
             }
             .tint(LPTheme.accent)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
 
-            Divider().overlay(Color.white.opacity(0.08))
+            groupDivider
 
             HStack {
                 Text("默认字幕字号")
-                    .font(.system(size: 14.5, weight: .medium))
+                    .font(.system(size: 15))
                     .foregroundStyle(LPTheme.textPrimary)
                 Spacer()
-                HStack(spacing: 6) {
+                Picker("字幕字号", selection: $app.defaultSubtitleSize) {
                     ForEach(SubtitleSize.allCases) { size in
-                        Button {
-                            Haptics.selection()
-                            app.defaultSubtitleSize = size
-                        } label: {
-                            Text(size.title)
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(app.defaultSubtitleSize == size ? LPTheme.accentInk : LPTheme.textPrimary)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 6)
-                                .background(
-                                    Capsule().fill(app.defaultSubtitleSize == size ? LPTheme.accent : Color.white.opacity(0.14))
-                                )
-                        }
-                        .buttonStyle(.plain)
+                        Text(size.title).tag(size)
                     }
                 }
+                .pickerStyle(.segmented)
+                .frame(width: 152)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
 
-            Divider().overlay(Color.white.opacity(0.08))
+            groupDivider
 
             Toggle(isOn: $app.preferHapticFeedback) {
                 Text("触感反馈")
-                    .font(.system(size: 14.5, weight: .medium))
+                    .font(.system(size: 15))
                     .foregroundStyle(LPTheme.textPrimary)
             }
             .tint(LPTheme.accent)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
 
-            Divider().overlay(Color.white.opacity(0.08))
+            groupDivider
 
             Button {
                 AuthenticatedImageCache.shared.clear()
                 URLCache.shared.removeAllCachedResponses()
-                app.notify("已清理本地封面与缓存")
+                app.notify("已清理本地封面缓存")
             } label: {
-                Label("清理本地封面缓存", systemImage: "sparkles")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(LPTheme.amber)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 40)
+                HStack {
+                    Text("清理封面缓存")
+                        .font(.system(size: 15))
+                        .foregroundStyle(LPTheme.textPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.amber), cornerRadius: 14))
+            .buttonStyle(.plain)
         }
-        .padding(18)
-        .liquidGlassCard(.regular, cornerRadius: 24, shadowRadius: 16)
     }
 
-    // MARK: - Admin Host Card
+    // MARK: - Admin Host Section
 
-    private var adminHostCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("主机服务状态", systemImage: "cpu")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(LPTheme.indigo)
-                Spacer()
-                Button {
-                    triggerRescan()
-                } label: {
-                    HStack(spacing: 5) {
-                        if isRequestingScan || app.scan.running {
-                            ProgressView().tint(LPTheme.accentBright).scaleEffect(0.75)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        Text(app.scan.running ? "扫描中" : "重新扫描")
-                    }
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(LPTheme.accentBright)
-                    .padding(.horizontal, 12)
-                    .frame(height: 32)
-                }
-                .buttonStyle(LiquidGlassButtonStyle(variant: .tinted(LPTheme.accent)))
-                .disabled(isRequestingScan || app.scan.running)
-            }
-
+    private var adminHostSection: some View {
+        settingsGroup(title: "主机服务") {
             if let status = adminStatus {
                 infoRow("FFmpeg", value: status.ffmpeg ? "可用" : "未找到")
+                groupDivider
                 infoRow("FFprobe", value: status.ffprobe ? "可用" : "未找到")
-                infoRow("HEVC 解码器", value: status.playback.probing ? "正在试解码…" : LPFormat.hevcDecoderDisplayName(status.playback.hevcDecoder))
-                infoRow("转码编码器", value: status.playback.probing ? "正在试编码…" : LPFormat.encoderDisplayName(status.playback.encoder))
+                groupDivider
+                infoRow("HEVC 解码", value: status.playback.probing ? "正在检测…" : LPFormat.hevcDecoderDisplayName(status.playback.hevcDecoder))
+                groupDivider
+                infoRow("转码编码器", value: status.playback.probing ? "正在检测…" : LPFormat.encoderDisplayName(status.playback.encoder))
+                groupDivider
                 infoRow("数据目录", value: status.data)
+                groupDivider
             } else {
-                HStack {
-                    ProgressView().tint(LPTheme.accentBright)
+                HStack(spacing: 10) {
+                    ProgressView().tint(LPTheme.accent)
                     Text("正在读取主机状态…")
-                        .font(.system(size: 13))
+                        .font(.system(size: 14))
                         .foregroundStyle(LPTheme.textSecondary)
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                groupDivider
             }
+
+            Button {
+                triggerRescan()
+            } label: {
+                HStack {
+                    Text(app.scan.running ? "主机正在扫描…" : "重新扫描媒体库")
+                        .font(.system(size: 15))
+                        .foregroundStyle(app.scan.running ? LPTheme.textSecondary : LPTheme.accent)
+                    Spacer()
+                    if isRequestingScan || app.scan.running {
+                        ProgressView().tint(LPTheme.accent).scaleEffect(0.85)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isRequestingScan || app.scan.running)
         }
-        .padding(18)
-        .liquidGlassCard(.regular, cornerRadius: 24, shadowRadius: 16)
+    }
+
+    private func settingsGroup<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(LPTheme.textSecondary)
+                .padding(.horizontal, 14)
+
+            VStack(spacing: 0) {
+                content()
+            }
+            .liquidGlassCard(.regular, cornerRadius: 16)
+        }
+    }
+
+    private var groupDivider: some View {
+        Divider()
+            .overlay(LPTheme.hairline)
+            .padding(.leading, 16)
     }
 
     private func infoRow(_ label: String, value: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text(label)
-                .font(.system(size: 13.5))
-                .foregroundStyle(LPTheme.textSecondary)
-            Spacer()
-            Text(value)
-                .font(.system(size: 13.5, weight: .medium))
+                .font(.system(size: 15))
                 .foregroundStyle(LPTheme.textPrimary)
+            Spacer(minLength: 12)
+            Text(value)
+                .font(.system(size: 14.5))
+                .foregroundStyle(LPTheme.textSecondary)
                 .multilineTextAlignment(.trailing)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private func loadAdminStatus() async {
@@ -278,7 +289,7 @@ struct SettingsView: View {
             do {
                 try await app.api.requestRescan()
                 await app.syncLibraries(force: true)
-                app.notify("已通知主机重新扫描媒体库")
+                app.notify("已请求主机重新扫描")
             } catch {
                 app.notify(error.localizedDescription, isError: true)
             }

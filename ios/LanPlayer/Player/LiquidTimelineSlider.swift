@@ -38,27 +38,22 @@ struct LiquidTimelineSlider: View {
                         .allowsHitTesting(false)
                 }
 
-                // 轨道背景（液态半透槽）
+                // 轨道背景
                 Capsule()
-                    .fill(Color.white.opacity(0.22))
-                    .frame(height: isDragging ? 9 : 5)
-                    .overlay(
-                        Capsule()
-                            .stroke(Color.white.opacity(0.20), lineWidth: 0.6)
-                    )
+                    .fill(Color.white.opacity(0.24))
+                    .frame(height: isDragging ? 8 : 4)
 
-                // 已播放翡翠流光轨道
+                // 已播放轨道
                 Capsule()
-                    .fill(LPTheme.brandGradient)
-                    .frame(width: max(isDragging ? 9 : 5, thumbX), height: isDragging ? 9 : 5)
-                    .shadow(color: LPTheme.accent.opacity(isDragging ? 0.65 : 0.35), radius: isDragging ? 8 : 4)
+                    .fill(LPTheme.accent)
+                    .frame(width: max(isDragging ? 8 : 4, thumbX), height: isDragging ? 8 : 4)
 
-                // 液态玻璃发光滑块圆珠
+                // 滑块圆珠
                 Circle()
                     .fill(Color.white)
-                    .frame(width: isDragging ? 18 : 13, height: isDragging ? 18 : 13)
-                    .shadow(color: LPTheme.accent.opacity(0.55), radius: isDragging ? 8 : 4)
-                    .offset(x: min(max(thumbX - (isDragging ? 9 : 6.5), 0), max(0, width - (isDragging ? 18 : 13))))
+                    .frame(width: isDragging ? 16 : 12, height: isDragging ? 16 : 12)
+                    .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+                    .offset(x: min(max(thumbX - (isDragging ? 8 : 6), 0), max(0, width - (isDragging ? 16 : 12))))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())

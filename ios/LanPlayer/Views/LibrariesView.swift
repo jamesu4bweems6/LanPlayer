@@ -5,8 +5,8 @@ struct LibrariesView: View {
     @EnvironmentObject private var app: AppState
 
     private let columns = [
-        GridItem(.flexible(), spacing: 14),
-        GridItem(.flexible(), spacing: 14)
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
     ]
 
     var body: some View {
@@ -34,9 +34,9 @@ struct LibrariesView: View {
                         }
                         .padding(32)
                         .frame(maxWidth: .infinity)
-                        .liquidGlassCard(.regular, cornerRadius: 24)
+                        .liquidGlassCard(.regular, cornerRadius: 18)
                     } else {
-                        LazyVGrid(columns: columns, spacing: 14) {
+                        LazyVGrid(columns: columns, spacing: 12) {
                             ForEach(app.libraries) { lib in
                                 NavigationLink(value: lib) {
                                     LibraryGlassTile(library: lib)

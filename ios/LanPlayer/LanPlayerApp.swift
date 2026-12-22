@@ -68,16 +68,13 @@ private struct RootContainerView: View {
         ZStack {
             LiquidAmbientBackground()
             VStack(spacing: 16) {
-                LanPlayerLogoMark(size: 60)
+                LanPlayerLogoMark(size: 54)
                 ProgressView()
-                    .tint(LPTheme.accentBright)
-                    .scaleEffect(1.1)
-                Text("正在连接 LanPlayer 主机…")
-                    .font(.system(size: 14, weight: .medium))
+                    .tint(LPTheme.accent)
+                Text("正在连接主机…")
+                    .font(.system(size: 14))
                     .foregroundStyle(LPTheme.textSecondary)
             }
-            .padding(28)
-            .liquidGlassCard(.regular, cornerRadius: 26, shadowRadius: 24)
         }
     }
 }

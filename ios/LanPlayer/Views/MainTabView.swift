@@ -58,14 +58,14 @@ struct MainTabView: View {
             Tab("媒体库", systemImage: "square.stack.3d.up.fill", value: AppTab.libraries) {
                 tabNavigationStack { LibrariesView() }
             }
-            Tab("搜索", systemImage: "magnifyingglass", value: AppTab.search) {
-                tabNavigationStack { SearchView() }
-            }
             Tab("收藏", systemImage: "heart.text.square.fill", value: AppTab.collections) {
                 tabNavigationStack { CollectionsView() }
             }
             Tab("设置", systemImage: "gearshape.fill", value: AppTab.settings) {
                 tabNavigationStack { SettingsView() }
+            }
+            Tab(value: AppTab.search, role: .search) {
+                tabNavigationStack { SearchView() }
             }
         }
         .tint(LPTheme.accent)
